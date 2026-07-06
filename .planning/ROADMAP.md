@@ -23,7 +23,7 @@ horizontal layer.
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [x] **Phase 1: Walking Skeleton (M0)** - Read-only resumable scan + BLAKE3 catalog with mandatory human drive identification, health monitoring, and status (7 plans executed; verification found 3 blocker gaps — 3 gap-closure plans 01-08..01-10 planned) (completed 2026-07-06)
+- [x] **Phase 1: Walking Skeleton (M0)** - Read-only resumable scan + BLAKE3 catalog with mandatory human drive identification, health monitoring, and status (11 plans: 7 original + 3 blocker gap-closures 01-08..01-10 + 1 review gap-closure 01-11 for WR-02/WR-03; verified 13/14 must-haves, 2 hardware-gated items tracked in 01-HUMAN-UAT.md) (completed 2026-07-06)
 - [ ] **Phase 2: Disposition, Ingest & Dedup (M1)** - Tier-1 keep/skip disposition, content-addressed staging with write-path verification, and cross-drive dedup reporting
 - [ ] **Phase 3: Classification (M2)** - Two-tier (rules + local-only LLM), two-stage placement classification with auditability and validated throughput
 - [ ] **Phase 4: Archive (M3)** - Reviewed move-plan → verified, metadata-preserving, tool-independent archive materialized by atomic rename

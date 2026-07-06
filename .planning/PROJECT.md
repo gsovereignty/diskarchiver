@@ -24,22 +24,23 @@ the human disposes; nothing on a source drive is ever modified (G5, NG4).
 
 <!-- Shipped and confirmed valuable. -->
 
-(None yet — greenfield; ship to validate. See `.planning/REQUIREMENTS.md` for the full v1 set.)
+- [x] Register/attach drives with mandatory human identification + SMART/read-error health monitoring (FR-D*) — **Validated in Phase 1: Walking Skeleton (M0)**. Real-hardware SMART-prefail confirmation on a physically failing drive (FR-D5) is fixture-proven and awaits hardware sign-off (tracked in `01-HUMAN-UAT.md`).
+- [x] Resumable, read-only scan: BLAKE3-256 hash + metadata/EXIF extraction into a SQLite catalog (FR-S*) — **Validated in Phase 1: Walking Skeleton (M0)**. Crash-safe kill-9 resume, durable per-file/per-directory read-error records (G1 completeness), and no-source-write guarantee all verified.
+- [x] Status/reporting/event-log UX (FR-R*) — **Validated in Phase 1: Walking Skeleton (M0)**. Fleet status view + JSONL/catalog `events` audit trail verified.
+
+Awaiting real-hardware confirmation (code complete, tracked in `01-HUMAN-UAT.md`): two-drive concurrent ≥250 MB/s sustained throughput (NFR-3). See `.planning/REQUIREMENTS.md` for the full v1 set.
 
 ### Active
 
 <!-- Current scope. The authoritative, itemized list with stable IDs is REQUIREMENTS.md.
      These are the top-level capability hypotheses. -->
 
-- [ ] Register/attach drives with mandatory human identification + SMART/read-error health monitoring (FR-D*)
-- [ ] Resumable, read-only scan: BLAKE3-256 hash + metadata/EXIF extraction into a SQLite catalog (FR-S*)
 - [ ] Cross-drive exact-content deduplication + provenance/novelty queries (FR-Q*)
 - [ ] Two-tier (rules + local LLM), two-stage (disposition → placement) classification (FR-C*)
 - [ ] Content-addressed staging (CAS) + single-session disposition-gated ingest (FR-I*)
 - [ ] Reviewed plan → rename-materialized archive with metadata restoration (FR-P*)
 - [ ] Archive re-verification + per-drive retirement proofs (FR-V*)
 - [ ] Photo pipeline: date-organized memories, companion pairing, optional Immich (FR-F*)
-- [ ] Status/reporting/event-log UX (FR-R*)
 - [ ] INGEST watcher for continuous ongoing ingest (FR-W*)
 - [ ] Destination-agnostic + cross-OS (macOS primary, Linux/Windows capable) via platform adapter (NFR-10/11/12/13)
 
@@ -138,4 +139,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-06 after initialization*
+*Last updated: 2026-07-06 after Phase 1 (Walking Skeleton, M0) completion — read-only resumable BLAKE3 scan with human drive identification, health monitoring, and status shipped and verified.*
