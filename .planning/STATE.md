@@ -22,8 +22,8 @@ See: .planning/PROJECT.md (updated 2026-07-06)
 
 Phase: 1 of 7 (Walking Skeleton — M0)
 Plan: 0 of TBD in current phase
-Status: Ready to plan
-Last activity: 2026-07-06 — Roadmap created from SPEC §15 milestones; 7 phases, 100% v1 Must+Should coverage
+Status: Context gathered — ready to plan
+Last activity: 2026-07-06 — Phase 1 context gathered (CLI surface, status output, health-halt/waiver, scan resume/config); 16 decisions captured, resume mechanics locked
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -80,5 +80,5 @@ Items acknowledged and carried forward from previous milestone close:
 ## Session Continuity
 
 Last session: 2026-07-06
-Stopped at: ROADMAP.md + STATE.md written, REQUIREMENTS.md traceability populated
-Resume file: None
+Stopped at: Phase 1 context gathered
+Resume file: .planning/phases/01-walking-skeleton/01-CONTEXT.md
