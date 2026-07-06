@@ -197,7 +197,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Walking Skeleton (M0) | 11/11 | Complete   | 2026-07-06 |
+| 1. Walking Skeleton (M0) | 11/11 | Complete    | 2026-07-06 |
 | 2. Disposition, Ingest & Dedup (M1) | 0/TBD | Not started | - |
 | 3. Classification (M2) | 0/TBD | Not started | - |
 | 4. Archive (M3) | 0/TBD | Not started | - |
