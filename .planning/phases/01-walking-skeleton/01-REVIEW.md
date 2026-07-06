@@ -1,236 +1,200 @@
 ---
 phase: 01-walking-skeleton
-reviewed: 2026-07-06T11:32:14Z
+reviewed: 2026-07-06T14:03:39Z
 depth: standard
-files_reviewed: 19
+files_reviewed: 12
 files_reviewed_list:
-  - src/diskarchiver/catalog/db.py
-  - src/diskarchiver/catalog/migrations.py
-  - src/diskarchiver/catalog/schema.sql
   - src/diskarchiver/catalog/writer.py
-  - src/diskarchiver/cli.py
   - src/diskarchiver/commands/attach.py
-  - src/diskarchiver/commands/register.py
   - src/diskarchiver/commands/scan.py
-  - src/diskarchiver/commands/status.py
-  - src/diskarchiver/config.py
-  - src/diskarchiver/events.py
-  - src/diskarchiver/identity.py
   - src/diskarchiver/platform/base.py
   - src/diskarchiver/platform/macos.py
-  - src/diskarchiver/scan/hasher.py
-  - src/diskarchiver/scan/health.py
   - src/diskarchiver/scan/pipeline.py
-  - src/diskarchiver/scan/signals.py
   - src/diskarchiver/scan/walk.py
+  - tests/conftest.py
+  - tests/integration/test_health_faultinject.py
+  - tests/integration/test_read_errors.py
+  - tests/integration/test_smart_gate.py
+  - tests/integration/test_writer_failure.py
 findings:
-  critical: 2
+  critical: 0
   warning: 5
-  info: 0
+  info: 2
   total: 7
 status: issues_found
 ---
 
 # Phase 01: Code Review Report
 
-**Reviewed:** 2026-07-06T11:32:14Z
+**Reviewed:** 2026-07-06T14:03:39Z
 **Depth:** standard
-**Files Reviewed:** 19
+**Files Reviewed:** 12
 **Status:** issues_found
 
 ## Summary
 
-Reviewed the walking-skeleton source: catalog (db/migrations/schema/writer), the
-four CLI verbs, config, events, identity, the macOS platform adapter, and the
-scan pipeline (walk/hash/health/signals).
+Reviewed the Phase 01 gap-closure changes for plans 01-08 (walk-time `stat()` error
+guard), 01-09 (fail-fast `CatalogWriter` on destination-write failure), and 01-10
+(SMART device-node resolution). The three fixes are individually well-targeted: the
+walk stat-guard, writer liveness (`_dead` event + bounded `put`), and the macOS
+`resolve_device_node` injection-guarded resolver are correct and covered by focused
+integration tests.
 
-**Safety invariant (NFR-1) holds.** I traced every source-side filesystem call:
-hashing is `blake3.update_mmap` (read-only mmap), header sniffing uses
-`open(path, "rb")`, the walk uses only `os.scandir`/`stat`, and the JSONL audit
-sink writes only next to the catalog on the destination side. No write-mode
-`open`, `rename`, or `unlink` targets a source path. `diskutil mount readOnly`
-is a read-only remount. Good.
-
-However, two BLOCKERs undermine core value **G1 (completeness with proof)** and
-**NFR-2 (interruption tolerated everywhere)**: (1) a single metadata-read
-(`stat`) failure on a source file aborts the entire scan and creates a poison
-file that also blocks every resume, and (2) the single catalog writer thread can
-die on a write error, silently dropping already-hashed rows and then deadlocking
-every producer. Both defeat the "no drive retired without proof every file is
-verified or excluded" guarantee. The remaining warnings concern resume metrics,
-a non-functional macOS SMART probe, and the audit-trail atomicity claim.
-
-## Narrative Findings (AI reviewer)
-
-## Critical Issues
-
-### CR-01: Uncaught `entry.stat()` in the walk aborts the whole scan on any metadata read error (poison file blocks resume forever)
-
-**File:** `src/diskarchiver/scan/walk.py:158` (also symlink/file dispatch at :118, :139)
-**Issue:** `_make_entry` calls `st = entry.stat(follow_symlinks=False)` with no
-error handling. In `_walk_dir` only the *directory-descent* stat (line 127) is
-wrapped in `try/except OSError`; the regular-file and symlink branches are not.
-On failing media — the exact scenario the health monitor exists for — `lstat`
-can raise `OSError`/`EIO`. That exception propagates out of the `walk` generator,
-past `pipeline.scan_drive`'s `for entry in source` loop (the `try/except OSError`
-in `_handle` only guards the *hash* read, not the walk), and aborts the entire
-scan with a traceback. FR-S4 ("record, never abort on isolated error") is
-defeated: the file gets no `files.error` row.
-
-Worse for NFR-2/resume: because the failing path is never recorded, it is never
-in `skip_paths` on the next run, so the re-walk hits the same `stat` and aborts
-again. The generation can *never* progress past that file — a permanent poison
-file that blocks completion, so the drive can never reach a proof of
-completeness (G1).
-
-The existing test (`tests/integration/test_read_errors.py`) only exercises a
-`chmod 000` file, which fails at *open/read* time (caught in `_hash`); `stat`
-still succeeds because it needs only parent-dir permission. The metadata-error
-path is untested.
-
-**Fix:** Wrap the per-entry stat so a metadata failure becomes a durable FR-S4
-error row and the walk continues:
-```python
-def _make_entry(entry, abs_path, rel, name, platform, seen_inodes, *, is_regular, extra_flags):
-    try:
-        st = entry.stat(follow_symlinks=False)
-    except OSError as exc:
-        nfc, path_raw = _relpath_nfc(rel)
-        return WalkEntry(
-            abs_path=abs_path, path=nfc, path_raw=path_raw,
-            size=0, mtime=None, birthtime=None,
-            flags=extra_flags | FLAG_SYMLINK if not is_regular else extra_flags,
-            is_regular=False,  # unreadable metadata → not hashable
-            # carry the errno so the pipeline can write files.error (add a field)
-        )
-    ...
-```
-Prefer adding an `error: str | None` field to `WalkEntry` so the pipeline records
-`errno=...` for the path (making it appear in `skip_paths` on resume). At minimum,
-the walk must not let an `OSError` escape the generator.
-
-### CR-02: CatalogWriter thread death silently drops committed work and deadlocks all producers
-
-**File:** `src/diskarchiver/catalog/writer.py:60-97` (with `submit`, :48-50)
-**Issue:** `_run` wraps the drain loop in `except BaseException` and stashes the
-error in `self._error`, then the thread returns. `self._error` is only re-raised
-in `close()`. Meanwhile:
-
-1. If `_flush` raises (e.g. destination `SQLITE_FULL`/`SQLITE_IOERR` — very
-   plausible during a multi-TB campaign), the current batch **and every
-   subsequently submitted row are lost**: `pending` is never flushed and the
-   thread is dead.
-2. `submit()` calls `self._queue.put((sql, rows))` which blocks when the queue is
-   full (`maxsize=10_000`). With the consumer thread dead, `pipeline.scan_drive`
-   keeps iterating and submitting; after ~10k files the queue fills and `put`
-   **blocks forever**. The scan hangs with no progress and no surfaced error;
-   `writer.close()` in the `finally` is never reached because the producer loop
-   never returns.
-
-Net effect on a real scan: a transient destination write error turns into an
-indefinite hang plus silent loss of already-hashed rows — a data-integrity and
-liveness failure that directly violates the completeness-with-proof guarantee.
-
-**Fix:** Make writer death fail fast and visibly to producers. E.g. set an
-`threading.Event` on error and have `submit` check it and raise, and/or use a
-timeout on `put` that re-checks liveness:
-```python
-def submit(self, sql, rows):
-    if self._error is not None or not self._thread.is_alive():
-        raise RuntimeError("catalog writer thread has died") from self._error
-    while True:
-        try:
-            self._queue.put((sql, rows), timeout=1.0)
-            return
-        except queue.Full:
-            if self._error is not None or not self._thread.is_alive():
-                raise RuntimeError("catalog writer thread has died") from self._error
-```
-Also surface the flush error path in `scan.py` by marking the `scans` row
-`failed`/`interrupted` when `writer.close()` raises (see WR-04).
+No BLOCKER-level correctness or security defect was proven in the changed lines. The
+`subprocess.run([...])` list-argv calls carry no shell-injection risk, and the added
+`_DEV_NODE_RE` validation is sound defense-in-depth. However, several defects
+undermine the project's **core value G1 (completeness with proof)** and produce
+misleading operator diagnostics — these are surfaced below as WARNINGs because they
+degrade the machine-checkable-completeness guarantee that the whole tool exists to
+provide, and two of them are the *same* class of resume-undercount bug that plan 01-09
+explicitly fixed for `bytes_hashed` but left unfixed elsewhere.
 
 ## Warnings
 
-### WR-01: `bytes_hashed` is under-counted after a resume, corrupting the scan's proof metric
+### WR-01: `scan` mislabels every escaping error as a destination-catalog-write failure
 
-**File:** `src/diskarchiver/scan/pipeline.py:147-169`, written back in `src/diskarchiver/commands/scan.py:161-165`
-**Issue:** On a resumed generation, already-finished paths take the fast path
-(`entry.path in skip → files_skipped += 1; return`) and never add to
-`stats.bytes_hashed`. When the resumed run completes, `scan.run` overwrites
-`scans.bytes_hashed` with only the *resumed portion's* bytes, discarding the
-bytes hashed by the interrupted run(s). `files_seen` happens to end correct
-(the walk re-counts every entry), but `bytes_hashed` systematically undercounts
-after any `kill -9`. Since bytes-hashed is a completeness/verification metric
-feeding `status`, this makes the proof numbers wrong precisely for the
-interrupted drives NFR-2 is meant to protect. (The chaos test asserts hashes and
-row counts but never checks `bytes_hashed`.)
-**Fix:** Either seed `stats.bytes_hashed` from the already-committed rows of this
-`scan_id` before walking, or compute `scans.bytes_hashed` from a
-`SELECT SUM(size) WHERE scan_id=? AND hash IS NOT NULL` at completion instead of
-from the in-process counter.
+**File:** `src/diskarchiver/commands/scan.py:161-200`
+**Issue:** The recovery handler is `except Exception as exc:` — it catches *any*
+exception escaping `pipeline.scan_drive`/`writer.close()`, not only the writer-death
+`SQLITE_FULL`/`SQLITE_IOERR` case it was written for. It then unconditionally raises:
+`"scan of '{slug}' failed writing to the destination catalog ({reason}); the
+generation is left resumable..."`. Any unrelated bug (an exiftool/`ExifBatch` crash,
+a `puremagic` sniff error, a `signals`/`hasher` edge case, a logic error in the
+pipeline) is reported to the operator as a *destination catalog write* failure. For a
+tool whose value proposition is trustworthy, auditable completeness, a diagnostic that
+systematically points at the wrong subsystem will send the operator debugging disk
+space / filesystem health when the real fault is elsewhere. The docstring even asserts
+"a raise here is a genuine escaping failure" — but then conflates all such failures
+with the catalog-write path.
+**Fix:** Either narrow the catch to the writer's failure type, or make the message
+neutral about the cause and derive it from `exc`:
+```python
+except Exception as exc:
+    reason = str(exc) or exc.__class__.__name__
+    ...
+    raise click.ClickException(
+        f"scan of '{slug}' failed ({exc.__class__.__name__}: {reason}); the "
+        f"generation is left resumable with its already-hashed rows intact — "
+        f"re-run 'scan {slug}'."
+    ) from exc
+```
 
-### WR-02: macOS SMART probe is passed a mount point, not a device node — `prefail` gating never fires
+### WR-02: `scans.errors` (and `files_seen`) undercount on a resumed generation — the exact resume bug that `bytes_hashed` was fixed for
 
-**File:** `src/diskarchiver/commands/attach.py:148`, `src/diskarchiver/platform/macos.py:123-148`
-**Issue:** `attach.run` calls `platform.query_smart(mount_point)` where
-`mount_point` is the `/Volumes/...` path. `MacOSPlatform.query_smart` passes that
-straight to `smartctl --json -H -d <type> <device>`. `smartctl` expects a device
-node (`/dev/diskN`); given a mount path it errors for every `-d` type, all
-exceptions are caught, and the method returns `SMART_UNAVAILABLE`. Result: the
-FR-D5 SMART `prefail` gate (`smart_blocks_scan`) can never trigger on macOS — the
-whole SMART-at-attach feature is effectively dead code in M0, silently reducing
-health coverage to the read-error monitor alone.
-**Fix:** Resolve the backing device node before probing (e.g. from
-`diskutil info -plist` → `DeviceNode` / parent whole-disk) and pass that to
-`query_smart`. Add an integration test that asserts a `prefail` fixture actually
-gates scanning.
+**File:** `src/diskarchiver/commands/scan.py:202-218`
+**Issue:** Plan 01-09 correctly stopped trusting the in-memory `stats.bytes_hashed`
+counter on completion because it "only counts NEW bytes hashed in THIS generation, so
+on a resumed scan it under-counts the pre-kill committed bytes" — and now recomputes
+`bytes_hashed` from committed DB truth. `stats.errors` has the identical defect but was
+left unfixed. On resume, a prior-run error file (hash NULL, `error` set) is a member of
+`skip_paths` (predicate `hash IS NOT NULL OR error IS NOT NULL`, scan.py:96-100) and is
+skipped in `pipeline._handle` *before* `stats.errors` is incremented (pipeline.py:147,
+160-165). So the final `UPDATE scans SET ... errors=?` overwrites the row with only the
+final run's error count, discarding prior-run errors — while the actual `files.error`
+rows persist in the `files` table. The `scans.errors` column and the summary line then
+disagree with the true count of error rows for the generation, weakening the G1
+machine-checkable proof. (`files_seen` is closer to correct only because resume
+re-walks every entry, but it too is a this-run tally by the same comment's own logic.)
+**Fix:** Derive the completeness tallies from committed truth for the whole
+generation, mirroring the `bytes_hashed` fix:
+```python
+(err_count,) = conn.execute(
+    "SELECT COUNT(*) FROM files WHERE drive_id=? AND scan_id=? AND error IS NOT NULL",
+    (drive_id, scan_id),
+).fetchone()
+# use err_count for scans.errors and the emitted event / summary line
+```
 
-### WR-03: Audit-trail JSONL append is not transactional — the "counts stay equal" invariant is violated on rollback/crash
+### WR-03: Unreadable directories vanish with no durable record — inconsistent with the T-08-01 completeness guarantee the walk-guard change serves
 
-**File:** `src/diskarchiver/events.py:73-105`
-**Issue:** `emit` writes the JSONL line *before* the caller commits and the module
-docstring claims "neither half can be committed without the other" and the row
-count and line count "stay equal." That is not true: the JSONL append is a plain
-file write, not part of the SQLite transaction. If any later statement in the
-same op fails, or the process crashes, or `conn.commit()` fails after `emit`
-returned (e.g. `attach` emits `attach`, then `accept-risk`, then updates
-`devices`, then commits), the `events` rows roll back but the JSONL line(s)
-remain — recording state changes that never happened. This breaks the FR-R2
-completeness/non-repudiation contract the module advertises.
-**Fix:** Buffer JSONL lines and append+fsync them only *after* the caller's commit
-succeeds (an outbox/commit-hook), or reconstruct the JSONL from the `events`
-table rather than dual-writing pre-commit. At minimum, correct the docstring so
-the guarantee is not overstated, and make readers tolerant of orphan lines.
+**File:** `src/diskarchiver/scan/walk.py:108-114, 131-135`
+**Issue:** Plan 01-08 hardened `_make_entry` so a *file*-level `stat()` failure yields a
+durable `files.error` row instead of aborting the scan (T-08-01/G1). But the two
+directory-level failure paths in the same module remain silent: an `os.scandir` failure
+(EACCES on the directory, line 111 `except OSError: return`) and a directory `stat`
+failure (line 134 `except OSError: continue`) are dropped with **no** error entry
+yielded. Consequently every file beneath an unreadable directory is neither hashed nor
+recorded as an error — it leaves no machine-checkable trace at all, and the health
+monitor never sees it (the monitor is fed only by per-file hash reads in the pipeline).
+This directly contradicts core value G1 ("no source drive retired without proof that
+every file is hash-verified or covered by a reviewed exclusion"): a permission-denied
+subtree produces a silently *incomplete* scan that still reports `status='complete'`.
+It is documented as intentional (walk.py:112-113), but the plan 01-08 change makes the
+file-vs-directory asymmetry a latent completeness hole rather than a considered design.
+**Fix:** Emit a durable error entry for an unreadable directory (so the gap is
+provable and becomes a resume/reconciliation member) rather than silently returning:
+```python
+try:
+    with os.scandir(abs_dir) as it:
+        entries = list(it)
+except OSError as exc:
+    yield WalkEntry(
+        abs_path=abs_dir, path=..., path_raw=..., size=0, mtime=None,
+        birthtime=None, flags=0, is_regular=False,
+        error=f"errno={exc.errno}: {exc.strerror} (directory unreadable)",
+    )
+    return
+```
+(Apply the analogous treatment to the directory-`stat` failure at line 134.)
 
-### WR-04: Writer flush errors surface as a raw traceback and leave the scan row in a misleading state
+### WR-04: `query_smart` type signature is `str` but `None` is now a valid argument
 
-**File:** `src/diskarchiver/commands/scan.py:141-165`, `src/diskarchiver/catalog/writer.py:52-57`
-**Issue:** When the writer thread errored, `writer.close()` re-raises the stored
-exception from inside the `with sleep_guard:` block. This propagates out of
-`scan.run` as an unhandled traceback (not a `click.ClickException`), and the
-`scans` row is left `running` with `files_seen`/`bytes_hashed`/`errors` never
-updated — indistinguishable from a clean `kill -9`. The operator gets a stack
-trace and a scan that will silently auto-resume next time as if merely
-interrupted, masking a real destination write failure.
-**Fix:** Catch the writer failure, mark the `scans` row `failed` (or
-`interrupted`) with a recorded reason, emit a `scan-failed` event, and raise a
-`click.ClickException` with an actionable message.
+**File:** `src/diskarchiver/platform/base.py:74-76`, `src/diskarchiver/platform/macos.py:174-179`, `src/diskarchiver/commands/attach.py:153-154`
+**Issue:** `resolve_device_node` is typed `-> str | None` and `attach.run` passes its
+result straight into `query_smart(device_node)`, yet the abstract method and the macOS
+override are both declared `def query_smart(self, device: str)`. `None` is now a
+first-class, intended input (handled by the `if not device:` guard at macos.py:178),
+so the annotation is wrong and static analysis / type-checkers will not catch a real
+misuse at the boundary. This is exactly the kind of API-contract drift a Platform
+interface exists to prevent (DD-11).
+**Fix:** Update the contract to reflect reality:
+```python
+def query_smart(self, device: str | None) -> SmartResult: ...
+```
+in both `base.Platform` and `MacOSPlatform`.
 
-### WR-05: Optical `exclude_correctable_retries` config key is documented but never used
+### WR-05: `attach` runs `diskutil info -plist` twice against the same mount
 
-**File:** `src/diskarchiver/scan/health.py:138-152`, `src/diskarchiver/config.py:34`
-**Issue:** The `optical` profile ships `exclude_correctable_retries: True` and the
-module docstring states correctable-retry error counts are excluded, but
-`_observe_optical` ignores `errno` entirely and never reads the flag. The knob is
-a no-op: a user who set it to `False` expecting error-count-driven optical halts
-would get no behavior change. Silent config keys are a maintenance trap and a
-false contract.
-**Fix:** Either implement the flag (branch on `errno` / correctable classification
-when `exclude_correctable_retries` is False) or remove the key and the docstring
-claim so config reflects actual behavior.
+**File:** `src/diskarchiver/commands/attach.py:111, 153`
+**Issue:** `platform.volume_identity(path)` already executes
+`diskutil info -plist <mount>` (macos.py:104-111), and the new
+`platform.resolve_device_node(mount_point)` executes the *same* command again
+(macos.py:130-137) to read `ParentWholeDisk`/`DeviceNode` out of the same plist. The
+identity call and the node resolution parse identical plist bytes. Beyond the redundant
+subprocess spawn, the two calls can observe *different* plists if the volume changes
+between them (a race on a flaky USB bridge), so the identity gate and the SMART target
+could disagree about what device is attached. Not a correctness blocker today, but it
+duplicates an external-binary call the Platform layer is meant to minimize.
+**Fix:** Resolve the device node from the plist already fetched for identity (e.g. have
+`volume_identity` also return, or expose, the backing node), or add a private helper
+that fetches the plist once and derives both `VolumeIdentity` and the `/dev` node.
+
+## Info
+
+### IN-01: `_DEV_NODE_RE` accepts physically-impossible repeated slice suffixes
+
+**File:** `src/diskarchiver/platform/macos.py:41`
+**Issue:** `\A/dev/disk\d+(s\d+)*\Z` permits values like `/dev/disk4s1s2s3`. Real macOS
+nodes are `/dev/diskN` or `/dev/diskNsM` (a single slice suffix). This is harmless for
+the injection guard (still constrained to digits and `s`, no shell metacharacters and
+subprocess is invoked with a list argv), but the pattern is looser than its own
+docstring claims (`/dev/disk<N>[s<N>]`).
+**Fix:** Tighten to a single optional slice: `\A/dev/disk\d+(s\d+)?\Z`.
+
+### IN-02: Writer re-raises the same captured exception instance from multiple call sites
+
+**File:** `src/diskarchiver/catalog/writer.py:77-84, 104-105`
+**Issue:** `_raise_if_dead()` (from `submit`) and `close()` both `raise self._error`,
+re-raising the *same* `BaseException` object captured in `_run` (writer.py:133-134).
+Re-raising a shared exception instance across threads works but can produce confusing
+chained/duplicated tracebacks (the object accumulates `__traceback__` frames), which
+complicates post-mortem diagnosis of a multi-TB campaign failure. Minor.
+**Fix:** Optionally wrap on re-raise to preserve a clean cause chain, e.g.
+`raise RuntimeError("catalog writer failed") from self._error`, or document that the
+same instance is intentionally propagated.
 
 ---
 
-_Reviewed: 2026-07-06T11:32:14Z_
+_Reviewed: 2026-07-06T14:03:39Z_
 _Reviewer: Claude (gsd-code-reviewer)_
 _Depth: standard_
