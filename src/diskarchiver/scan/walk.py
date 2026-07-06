@@ -4,10 +4,19 @@ Visits a source tree with ``os.scandir(follow_symlinks=False)`` in deterministic
 **byte-lexicographic** order (so a resume re-walk is stable, D-13), recording for
 each entry the NFC-normalized volume-relative path (plus raw bytes when they
 differ, G-4), size, mtime, birthtime (via the Platform adapter, DD-11), and a
-flags bitfield. Only *regular files* are marked for hashing. Symlinks are
-recorded and flagged but **never traversed** (Pitfall 5); fifos/sockets/device
-nodes are skipped entirely. This is the thin M0 walk — full raw-bytes/flags
-fidelity (path_raw population depth, hidden/hardlink flags) is Plan 01-05.
+flags bitfield (symlink / hidden / hardlink-dup / container).
+
+Fidelity + safety (Plan 01-05):
+  * ``path_raw`` (the original bytes) is stored only when it differs from NFC (G-4).
+  * ``hardlink-dup`` is set on the *second and later* observation of a
+    multi-link inode within one scan, via an intra-scan ``(st_dev, st_ino)``
+    seen-set (B6/Q-30); the first observation is left unflagged.
+  * Only *regular files* are marked for hashing. Symlinks are recorded and
+    flagged but **never traversed** (Pitfall 5 / T-05-01 / V12); fifos, sockets,
+    and device nodes are skipped entirely (T-05-02).
+  * Directory recursion is guarded by ``realpath`` volume-containment plus a
+    visited-directory ``(st_dev, st_ino)`` set, so an HFS+ directory hardlink or
+    a symlinked directory can never loop or escape the source volume (Pitfall 5).
 """
 
 from __future__ import annotations
@@ -18,10 +27,14 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-# flags bitfield (SPEC §10 files.flags). Only the two M0 bits are set here; the
-# remaining bits (hardlink-dup, container, sensitive-hit) are later plans.
+# flags bitfield (SPEC §10 files.flags). symlink/hidden/hardlink-dup are set in
+# the walk; container is set downstream once the MIME/kind signal is known
+# (scan pipeline, Plan 01-05); sensitive-hit is M1 (FR-S11).
 FLAG_SYMLINK = 1 << 0
 FLAG_HIDDEN = 1 << 1
+FLAG_HARDLINK_DUP = 1 << 2
+FLAG_CONTAINER = 1 << 3
+FLAG_SENSITIVE = 1 << 4  # reserved, populated M1 (FR-S11)
 
 
 @dataclass(frozen=True)
@@ -58,17 +71,41 @@ def _relpath_nfc(rel: str) -> tuple[str, bytes | None]:
 
 
 def walk(root: str | os.PathLike[str], platform) -> Iterator[WalkEntry]:
-    """Yield :class:`WalkEntry` for every file/symlink under ``root`` (read-only)."""
-    yield from _walk_dir(os.fspath(root), "", platform)
+    """Yield :class:`WalkEntry` for every file/symlink under ``root`` (read-only).
+
+    The walk is symlink-safe (never traverses a symlink) and loop-safe (a
+    directory is descended at most once per inode, and only while it resolves
+    inside the source volume, Pitfall 5). Intra-scan hardlink-dup detection and
+    directory-visited tracking share the caller's lifetime: one ``walk`` call ==
+    one drive scan generation.
+    """
+    abs_root = os.path.abspath(os.fspath(root))
+    root_real = os.path.realpath(abs_root)
+    seen_inodes: set[tuple[int, int]] = set()  # (st_dev, st_ino) of file hardlinks
+    visited_dirs: set[tuple[int, int]] = set()  # (st_dev, st_ino) of descended dirs
+    yield from _walk_dir(abs_root, "", platform, root_real, seen_inodes, visited_dirs)
 
 
-def _walk_dir(abs_dir: str, rel_prefix: str, platform) -> Iterator[WalkEntry]:
+def _within_volume(path: str, root_real: str) -> bool:
+    """True when ``path`` resolves inside the source volume rooted at ``root_real``."""
+    real = os.path.realpath(path)
+    return real == root_real or real.startswith(root_real + os.sep)
+
+
+def _walk_dir(
+    abs_dir: str,
+    rel_prefix: str,
+    platform,
+    root_real: str,
+    seen_inodes: set[tuple[int, int]],
+    visited_dirs: set[tuple[int, int]],
+) -> Iterator[WalkEntry]:
     try:
         with os.scandir(abs_dir) as it:
             entries = list(it)
     except OSError:
         # An unreadable directory is skipped here; per-file error capture (FR-S4)
-        # and the read-error health monitor arrive in later plans.
+        # and the read-error health monitor live in the scan pipeline.
         return
     entries.sort(key=lambda e: os.fsencode(e.name))
     for entry in entries:
@@ -77,18 +114,34 @@ def _walk_dir(abs_dir: str, rel_prefix: str, platform) -> Iterator[WalkEntry]:
         abs_path = os.path.join(abs_dir, name)
 
         if entry.is_symlink():
-            # Recorded + flagged, NEVER traversed (Pitfall 5).
-            yield _make_entry(entry, abs_path, rel, name, platform, is_regular=False,
-                              extra_flags=FLAG_SYMLINK)
+            # Recorded + flagged, NEVER resolved or traversed (Pitfall 5 / T-05-01).
+            yield _make_entry(
+                entry, abs_path, rel, name, platform, seen_inodes,
+                is_regular=False, extra_flags=FLAG_SYMLINK,
+            )
             continue
         if entry.is_dir(follow_symlinks=False):
-            yield from _walk_dir(abs_path, rel, platform)
+            # Loop/escape guard: descend a real directory at most once, and only
+            # while it stays inside the source volume (HFS+ dir-hardlink safety).
+            try:
+                dst = entry.stat(follow_symlinks=False)
+                dir_key = (dst.st_dev, dst.st_ino)
+            except OSError:
+                continue
+            if dir_key in visited_dirs or not _within_volume(abs_path, root_real):
+                continue
+            visited_dirs.add(dir_key)
+            yield from _walk_dir(
+                abs_path, rel, platform, root_real, seen_inodes, visited_dirs
+            )
             continue
         if entry.is_file(follow_symlinks=False):
-            yield _make_entry(entry, abs_path, rel, name, platform, is_regular=True,
-                              extra_flags=0)
+            yield _make_entry(
+                entry, abs_path, rel, name, platform, seen_inodes,
+                is_regular=True, extra_flags=0,
+            )
             continue
-        # fifo / socket / device node: not a hashable object — skip entirely.
+        # fifo / socket / device node: not a hashable object — skip entirely (T-05-02).
 
 
 def _make_entry(
@@ -97,6 +150,7 @@ def _make_entry(
     rel: str,
     name: str,
     platform,
+    seen_inodes: set[tuple[int, int]],
     *,
     is_regular: bool,
     extra_flags: int,
@@ -106,6 +160,15 @@ def _make_entry(
     flags = extra_flags
     if name.startswith("."):
         flags |= FLAG_HIDDEN
+    # Intra-scan hardlink-dup: a multi-link inode seen for the 2nd+ time in this
+    # scan is a duplicate observation of the same content (B6/Q-30). The first
+    # observation is the canonical one and stays unflagged.
+    if is_regular and st.st_nlink > 1:
+        inode_key = (st.st_dev, st.st_ino)
+        if inode_key in seen_inodes:
+            flags |= FLAG_HARDLINK_DUP
+        else:
+            seen_inodes.add(inode_key)
     return WalkEntry(
         abs_path=abs_path,
         path=nfc,
