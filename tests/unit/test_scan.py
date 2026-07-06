@@ -95,7 +95,8 @@ def _seed_drive(conn: sqlite3.Connection) -> tuple[int, int]:
         ("d01", "black WD usb", now, now),
     ).lastrowid
     drive_id = conn.execute(
-        "INSERT INTO drives (device_id, slug, media_kind, created_at, updated_at) VALUES (?,?,?,?,?)",
+        "INSERT INTO drives (device_id, slug, media_kind, created_at, updated_at) "
+        "VALUES (?,?,?,?,?)",
         (device_id, "d01a", "flash", now, now),
     ).lastrowid
     scan_id = conn.execute(
