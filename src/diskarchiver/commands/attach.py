@@ -145,7 +145,13 @@ def run(
         # and continued (D-11), NEVER treated as healthy (G-13); 'prefail' warns
         # prominently and gates scanning behind --accept-risk. The result and any
         # waiver are recorded on the attach session (event-logged, D-10/FR-R2).
-        smart = platform.query_smart(mount_point)
+        #
+        # Resolve the BACKING block-device node first (FR-D5): smartctl needs a
+        # /dev/disk* node, not the /Volumes/... mount path. resolve_device_node
+        # reads it via a read-only diskutil call (NFR-1/G5) and returns None when it
+        # cannot resolve — query_smart(None) is then 'unavailable' (fail-safe).
+        device_node = platform.resolve_device_node(mount_point)
+        smart = platform.query_smart(device_node)
         smart_status = smart.status
         prefail = health.smart_blocks_scan(smart_status)
 
@@ -159,6 +165,7 @@ def run(
             drive["slug"],
             {
                 "mount_point": mount_point,
+                "device_node": device_node,
                 "decision": decision,
                 "enforced_by": ro.enforced_by,
                 "mechanism": ro.mechanism,

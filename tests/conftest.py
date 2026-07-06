@@ -98,6 +98,10 @@ def fake_platform():
     return types.SimpleNamespace(
         volume_identity=_identity,
         query_smart=_smart,
+        # Device-node resolution defaults to identity (mount passed through), the
+        # same graceful-degrade default the base Platform uses (FR-D5); attach now
+        # calls this before query_smart, so the fake must expose it.
+        resolve_device_node=lambda mount: mount,
         mount_source_readonly=_readonly,
         read_birthtime=_birthtime,
         # Sleep-inhibit is a no-op in tests (NFR-9 caffeinate is macOS-adapter only).
