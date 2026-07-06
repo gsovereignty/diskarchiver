@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: verifying
+status: gaps_found
 stopped_at: Completed 01-07-PLAN.md (reporting slice + audit trail + throughput gate)
 last_updated: "2026-07-06T11:25:18.071Z"
 last_activity: 2026-07-06
 progress:
   total_phases: 7
-  completed_phases: 1
+  completed_phases: 0
   total_plans: 7
   completed_plans: 7
   percent: 14
@@ -25,9 +25,9 @@ See: .planning/PROJECT.md (updated 2026-07-06)
 
 ## Current Position
 
-Phase: 01 (walking-skeleton) — EXECUTING
-Plan: 7 of 7 (next: 01-02 — thin scan pipeline + wired commands → e2e GREEN)
-Status: Phase complete — ready for verification
+Phase: 01 (walking-skeleton) — GAPS FOUND (verification)
+Plan: 7 of 7 executed; 3 blocker gaps open (see 01-VERIFICATION.md)
+Status: Verification found gaps — awaiting gap closure via /gsd-plan-phase 01 --gaps
 Last activity: 2026-07-06
 
 Progress: [█░░░░░░░░░] 14%
