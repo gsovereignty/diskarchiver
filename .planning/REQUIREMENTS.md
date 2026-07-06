@@ -26,7 +26,7 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 - [x] **FR-D3a** [M] (M0): `scan`/`ingest` refuse to run without a current user-confirmed
   attachment binding; identity-signal contradictions block until resolved.
 
-- [ ] **FR-D5** [M] (M0): Drive-health monitoring — SMART at attach + read-error/latency monitor
+- [x] **FR-D5** [M] (M0): Drive-health monitoring — SMART at attach + read-error/latency monitor
   during scan/ingest; failing state warns prominently and halts reads (`suspect` flag), resumed
   only by explicit `--accept-risk` waiver.
 

@@ -63,7 +63,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] 01-04-PLAN.md — Drive health: SMART tri-state at attach + two-profile read-error/latency monitor + suspect halt + session-scoped --accept-risk waiver (FR-D5)
+- [x] 01-04-PLAN.md — Drive health: SMART tri-state at attach + two-profile read-error/latency monitor + suspect halt + session-scoped --accept-risk waiver (FR-D5)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
@@ -180,7 +180,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Walking Skeleton (M0) | 3/7 | In Progress|  |
+| 1. Walking Skeleton (M0) | 4/7 | In Progress|  |
 | 2. Disposition, Ingest & Dedup (M1) | 0/TBD | Not started | - |
 | 3. Classification (M2) | 0/TBD | Not started | - |
 | 4. Archive (M3) | 0/TBD | Not started | - |
