@@ -67,7 +67,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [ ] 01-05-PLAN.md — Walk fidelity + inline content signals: NFC+raw path/flags/birthtime + MIME/EXIF/encoding (FR-S1/S5)
+- [x] 01-05-PLAN.md — Walk fidelity + inline content signals: NFC+raw path/flags/birthtime + MIME/EXIF/encoding (FR-S1/S5)
 
 **Wave 6** *(blocked on Wave 5 completion)*
 
@@ -180,7 +180,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Walking Skeleton (M0) | 4/7 | In Progress|  |
+| 1. Walking Skeleton (M0) | 5/7 | In Progress|  |
 | 2. Disposition, Ingest & Dedup (M1) | 0/TBD | Not started | - |
 | 3. Classification (M2) | 0/TBD | Not started | - |
 | 4. Archive (M3) | 0/TBD | Not started | - |

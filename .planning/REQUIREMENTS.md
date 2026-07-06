@@ -53,7 +53,7 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 - [ ] **FR-S4** [M] (M0): Per-file read errors recorded (path, errno, offset) and never abort the
   scan; error manifest blocks retirement until waived.
 
-- [ ] **FR-S5** [M] (M0): Extract lightweight content signals inline (MIME sniff, EXIF/QuickTime
+- [x] **FR-S5** [M] (M0): Extract lightweight content signals inline (MIME sniff, EXIF/QuickTime
   metadata, text-encoding sniff) so classification never needs the source drive.
 
 - [ ] **FR-S6** [M] (M1): Junk/system-noise filter — catalogued but auto-classified `skip:junk` by
