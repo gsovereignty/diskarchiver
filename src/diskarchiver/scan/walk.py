@@ -54,6 +54,11 @@ class WalkEntry:
     birthtime: str | None
     flags: int
     is_regular: bool
+    #: A metadata-read (``stat``) failure recorded as ``errno=<n>: <msg>`` (FR-S4).
+    #: When set, the entry was still yielded (never raised) so the pipeline can
+    #: write a durable ``files.error`` row and keep walking the healthy siblings —
+    #: a single poison file must never abort the whole scan (T-08-01/G1/NFR-2).
+    error: str | None = None
 
 
 def _iso_utc(epoch: float | None) -> str | None:
@@ -155,8 +160,31 @@ def _make_entry(
     is_regular: bool,
     extra_flags: int,
 ) -> WalkEntry:
-    st = entry.stat(follow_symlinks=False)
     nfc, path_raw = _relpath_nfc(rel)
+    try:
+        st = entry.stat(follow_symlinks=False)
+    except OSError as exc:
+        # FR-S4: a metadata-read failure must NOT raise (that would abort the whole
+        # scan and, since the path never reaches files.error, poison resume forever
+        # — the exact T-08-01 DoS this milestone must survive). Mirror the guarded
+        # directory-descent stat above: capture the errno on the entry and yield it,
+        # so the pipeline writes a durable files.error row and keeps walking the
+        # healthy siblings. No size/mtime/birthtime is available (stat failed); we
+        # do NOT re-read the source, and symlinks stay unresolved (Pitfall 5).
+        flags = extra_flags
+        if name.startswith("."):
+            flags |= FLAG_HIDDEN
+        return WalkEntry(
+            abs_path=abs_path,
+            path=nfc,
+            path_raw=path_raw,
+            size=0,
+            mtime=None,
+            birthtime=None,
+            flags=flags,
+            is_regular=is_regular,
+            error=f"errno={exc.errno}: {exc.strerror}",
+        )
     flags = extra_flags
     if name.startswith("."):
         flags |= FLAG_HIDDEN
