@@ -1,0 +1,89 @@
+"""The Platform boundary — the ONLY place OS-specific behavior lives (DD-11).
+
+The pure-portable core (walk, hash, catalog, CLI) never calls ``diskutil`` /
+``smartctl`` / OS stat quirks directly; it depends only on this interface. This
+keeps the core unit-testable with a fake adapter and makes Linux/Windows adapters
+drop-in (full parity is M6/NFR-12).
+"""
+
+from __future__ import annotations
+
+import sys
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+# SMART tri-state. 'unavailable' is a first-class value and MUST NEVER be mapped
+# to a healthy verdict (D-11 / G-13): it means "no positive signal, rely on the
+# read-error/latency monitor".
+SmartStatus = str  # one of: 'passed' | 'prefail' | 'unavailable'
+
+
+@dataclass(frozen=True)
+class VolumeIdentity:
+    """Full FR-D1 volume identity captured at register/attach.
+
+    ``free_bytes`` is the B2 addition alongside §10's ``capacity_bytes``; FR-D1
+    requires capacity AND free space.
+    """
+
+    uuid: str | None
+    hw_serial: str | None
+    fs_type: str | None
+    capacity_bytes: int | None
+    free_bytes: int | None
+    label: str | None
+    media_kind: str  # 'rotational' | 'flash' | 'optical' | 'virtual'
+
+
+@dataclass(frozen=True)
+class ReadOnlyResult:
+    """Outcome of a best-effort read-only remount attempt (R-OQ3)."""
+
+    mechanism: str  # e.g. 'diskutil-mount-readonly' | 'none'
+    scope: str  # 'volume' | 'advisory'
+    enforced_by: str  # 'os-mount' | 'code-only'
+
+
+@dataclass(frozen=True)
+class SmartResult:
+    """SMART probe result (FR-D5). ``status`` is the tri-state (never 'healthy')."""
+
+    status: SmartStatus  # 'passed' | 'prefail' | 'unavailable'
+    device_type: str | None = None
+
+
+class Platform(ABC):
+    """OS adapter interface (DD-11)."""
+
+    @abstractmethod
+    def volume_identity(self, mount: str) -> VolumeIdentity:
+        """Return full FR-D1 identity (incl free_bytes) for the volume at ``mount``."""
+
+    @abstractmethod
+    def mount_source_readonly(self, vol: str) -> ReadOnlyResult:
+        """Best-effort read-only remount; never blocks scan on failure (R-OQ3)."""
+
+    @abstractmethod
+    def query_smart(self, device: str) -> SmartResult:
+        """Probe SMART, returning the tri-state (unavailable when absent, D-11)."""
+
+    @abstractmethod
+    def read_birthtime(self, path: str) -> str | None:
+        """Return the file's creation time as ISO-8601 UTC, or None if unavailable."""
+
+
+def get_platform() -> Platform:
+    """Return the Platform adapter for the current OS (factory, DD-11)."""
+    if sys.platform == "darwin":
+        from .macos import MacOSPlatform
+
+        return MacOSPlatform()
+    if sys.platform.startswith("linux"):
+        from .linux import LinuxPlatform
+
+        return LinuxPlatform()
+    if sys.platform.startswith("win"):
+        from .windows import WindowsPlatform
+
+        return WindowsPlatform()
+    raise NotImplementedError(f"no Platform adapter for sys.platform={sys.platform!r}")
