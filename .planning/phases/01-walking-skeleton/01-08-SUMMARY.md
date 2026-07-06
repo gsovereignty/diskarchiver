@@ -93,3 +93,7 @@ None — plan executed exactly as written. `commands/scan.py` resume predicate n
 - **T-08-04 (Repudiation — failure/interruption must be auditable):** durable per-path `files.error` row; escaping exception marks `scans.status='interrupted'` with a reason.
 
 No new threat surface introduced (no new endpoints, auth paths, or schema changes).
+
+## Self-Check: PASSED
+
+All modified/created files present on disk; all task commits (`06a4f77`, `1e38981`) and the metadata commit (`fa1f257`) verified in git history.
