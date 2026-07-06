@@ -23,7 +23,7 @@ horizontal layer.
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Walking Skeleton (M0)** - Read-only resumable scan + BLAKE3 catalog with mandatory human drive identification, health monitoring, and status (7 plans executed; verification found 3 blocker gaps — 3 gap-closure plans 01-08..01-10 planned)
+- [x] **Phase 1: Walking Skeleton (M0)** - Read-only resumable scan + BLAKE3 catalog with mandatory human drive identification, health monitoring, and status (7 plans executed; verification found 3 blocker gaps — 3 gap-closure plans 01-08..01-10 planned) (completed 2026-07-06)
 - [ ] **Phase 2: Disposition, Ingest & Dedup (M1)** - Tier-1 keep/skip disposition, content-addressed staging with write-path verification, and cross-drive dedup reporting
 - [ ] **Phase 3: Classification (M2)** - Two-tier (rules + local-only LLM), two-stage placement classification with auditability and validated throughput
 - [ ] **Phase 4: Archive (M3)** - Reviewed move-plan → verified, metadata-preserving, tool-independent archive materialized by atomic rename
@@ -86,7 +86,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Gap-Closure Wave 2** *(01-09 shares commands/scan.py with 01-08 — blocked on 01-08)*
 
-- [ ] 01-09-PLAN.md — Gap #2: fail-fast CatalogWriter (observable thread death, timeout-based submit, non-blocking close) + scan-command failure surfaced as ClickException with scans row left resumable — no silent row loss, no indefinite hang (NFR-2)
+- [x] 01-09-PLAN.md — Gap #2: fail-fast CatalogWriter (observable thread death, timeout-based submit, non-blocking close) + scan-command failure surfaced as ClickException with scans row left resumable — no silent row loss, no indefinite hang (NFR-2)
 
 ### Phase 2: Disposition, Ingest & Dedup (M1)
 
@@ -191,7 +191,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Walking Skeleton (M0) | 9/10 | In Progress|  |
+| 1. Walking Skeleton (M0) | 10/10 | Complete   | 2026-07-06 |
 | 2. Disposition, Ingest & Dedup (M1) | 0/TBD | Not started | - |
 | 3. Classification (M2) | 0/TBD | Not started | - |
 | 4. Archive (M3) | 0/TBD | Not started | - |
