@@ -208,3 +208,169 @@ def test_stat_time_error_records_error_and_siblings_still_walked(
         (drive_id,),
     ).fetchone()
     assert finished_poison == 1
+
+
+def test_unreadable_directory_records_error_and_siblings_still_walked(
+    tmp_path, tmp_catalog, fake_platform
+):
+    """WR-03 / T-11-02 / G1: an unreadable directory (os.scandir EACCES) must record a
+    durable files.error row instead of silently vanishing — the file-vs-directory
+    symmetry of FR-S4. The walk never aborts (healthy siblings are still hashed) and
+    never descends or writes the source (NFR-1), and the directory error is a resume
+    member so a still-unreadable subtree is re-affirmed, never a silent hole.
+    """
+    root = tmp_path / "src"
+    root.mkdir()
+    # Healthy root files sorting BEFORE and AFTER the locked dir in byte-lex order, so
+    # aborting on the unreadable directory would leave at least one unhashed.
+    a_ok = root / "a_ok.txt"
+    a_ok.write_bytes(b"healthy sibling before\n")
+    z_ok = root / "z_ok.txt"
+    z_ok.write_bytes(b"healthy sibling after\n")
+    # A subdirectory whose listing is denied: os.scandir(locked_dir) raises EACCES.
+    locked = root / "locked_dir"
+    locked.mkdir()
+    (locked / "buried.txt").write_bytes(b"cannot reach me\n")
+    os.chmod(locked, 0o000)
+
+    drive_id, scan_id = _seed_drive(tmp_catalog)
+    writer = CatalogWriter(tmp_catalog, batch_rows=10, batch_seconds=0.1)
+    writer.start()
+    try:
+        stats = pipeline.scan_drive(
+            writer,
+            drive_id=drive_id,
+            scan_id=scan_id,
+            root=os.fspath(root),
+            platform=fake_platform,
+            health_monitor=health.HealthMonitor("flash"),
+        )
+    finally:
+        writer.close()
+        os.chmod(locked, 0o755)  # restore so tmp cleanup can remove the tree
+
+    # (a) The call RETURNED (no exception escaped) and the failure is not a halt.
+    assert stats.halted is False
+
+    # (b) The unreadable directory has a durable error row: hash NULL, errno + the
+    # 'directory unreadable' marker — the subtree is machine-checkable, not dropped.
+    row = tmp_catalog.execute(
+        "SELECT hash, error FROM files WHERE drive_id=? AND path='locked_dir'",
+        (drive_id,),
+    ).fetchone()
+    assert row is not None
+    stored_hash, stored_error = row
+    assert stored_hash is None
+    assert stored_error is not None
+    assert "errno=" in stored_error
+    assert "directory unreadable" in stored_error
+
+    # (c) BOTH healthy siblings were still walked and hashed (the walk did not abort).
+    for name in ("a_ok.txt", "z_ok.txt"):
+        r = tmp_catalog.execute(
+            "SELECT hash FROM files WHERE drive_id=? AND path=?", (drive_id, name)
+        ).fetchone()
+        assert r is not None
+        assert r[0] is not None
+        assert r[0] == _independent_digest(os.fspath(root / name))
+
+    # (d) The directory path is a resume skip member (hash NULL OR error set), so a
+    # resumed scan re-affirms the still-unreadable subtree instead of dropping it.
+    (finished_dir,) = tmp_catalog.execute(
+        "SELECT count(*) FROM files WHERE drive_id=? AND path='locked_dir' "
+        "AND (hash IS NOT NULL OR error IS NOT NULL)",
+        (drive_id,),
+    ).fetchone()
+    assert finished_dir == 1
+
+
+def test_stat_failing_directory_records_error(
+    tmp_path, tmp_catalog, fake_platform, monkeypatch
+):
+    """WR-03: a directory dirent whose ``stat()`` fails (the second directory-level
+    OSError path) must also yield a durable files.error row carrying 'directory
+    unreadable' — never a silent ``continue`` — while healthy siblings are hashed.
+    """
+    root = tmp_path / "src"
+    root.mkdir()
+    ok1 = root / "b_ok.txt"
+    ok1.write_bytes(b"healthy sibling one\n")
+    ok2 = root / "c_ok.txt"
+    ok2.write_bytes(b"healthy sibling two\n")
+
+    real_scandir = os.scandir
+
+    class _StatFailingDir:
+        name = "m_locked_dir"
+
+        def is_symlink(self):
+            return False
+
+        def is_dir(self, *, follow_symlinks=True):
+            return True
+
+        def is_file(self, *, follow_symlinks=True):
+            return False
+
+        def stat(self, *, follow_symlinks=True):
+            raise OSError(errno.EACCES, os.strerror(errno.EACCES), self.name)
+
+    class _FakeScandir:
+        def __init__(self, entries):
+            self._entries = entries
+
+        def __enter__(self):
+            return iter(self._entries)
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_scandir(path):
+        with real_scandir(path) as it:
+            entries = list(it)
+        # Inject the stat-failing directory dirent only into the root listing.
+        if os.path.realpath(path) == os.path.realpath(os.fspath(root)):
+            entries.append(_StatFailingDir())
+        return _FakeScandir(entries)
+
+    monkeypatch.setattr(walk_mod.os, "scandir", fake_scandir)
+
+    drive_id, scan_id = _seed_drive(tmp_catalog)
+    writer = CatalogWriter(tmp_catalog, batch_rows=10, batch_seconds=0.1)
+    writer.start()
+    try:
+        stats = pipeline.scan_drive(
+            writer,
+            drive_id=drive_id,
+            scan_id=scan_id,
+            root=os.fspath(root),
+            platform=fake_platform,
+            health_monitor=health.HealthMonitor("flash"),
+        )
+    finally:
+        writer.close()
+
+    # The walk did not abort/halt.
+    assert stats.halted is False
+
+    # The stat-failing directory has a durable error row (hash NULL, 'directory
+    # unreadable') instead of silently vanishing.
+    row = tmp_catalog.execute(
+        "SELECT hash, error FROM files WHERE drive_id=? AND path='m_locked_dir'",
+        (drive_id,),
+    ).fetchone()
+    assert row is not None
+    stored_hash, stored_error = row
+    assert stored_hash is None
+    assert stored_error is not None
+    assert "errno=" in stored_error
+    assert "directory unreadable" in stored_error
+
+    # Healthy siblings are still hashed to an independent BLAKE3 recompute.
+    for name in ("b_ok.txt", "c_ok.txt"):
+        r = tmp_catalog.execute(
+            "SELECT hash FROM files WHERE drive_id=? AND path=?", (drive_id, name)
+        ).fetchone()
+        assert r is not None
+        assert r[0] is not None
+        assert r[0] == _independent_digest(os.fspath(root / name))
