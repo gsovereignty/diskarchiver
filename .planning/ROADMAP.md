@@ -23,7 +23,7 @@ horizontal layer.
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Walking Skeleton (M0)** - Read-only resumable scan + BLAKE3 catalog with mandatory human drive identification, health monitoring, and status (all 7 plans executed; verification found 3 blocker gaps — awaiting gap closure)
+- [ ] **Phase 1: Walking Skeleton (M0)** - Read-only resumable scan + BLAKE3 catalog with mandatory human drive identification, health monitoring, and status (7 plans executed; verification found 3 blocker gaps — 3 gap-closure plans 01-08..01-10 planned)
 - [ ] **Phase 2: Disposition, Ingest & Dedup (M1)** - Tier-1 keep/skip disposition, content-addressed staging with write-path verification, and cross-drive dedup reporting
 - [ ] **Phase 3: Classification (M2)** - Two-tier (rules + local-only LLM), two-stage placement classification with auditability and validated throughput
 - [ ] **Phase 4: Archive (M3)** - Reviewed move-plan → verified, metadata-preserving, tool-independent archive materialized by atomic rename
@@ -48,7 +48,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. Two real drives scan concurrently sustaining sequential read speed (≥250 MB/s USB3 SSD); a SMART fault at attach or a read-error storm halts reads and flags the device `suspect`, resumable only via explicit `--accept-risk` (FR-D5, NFR-3).
   5. `status` shows drives by lifecycle stage, byte counts, and health flags; every mutating operation is JSONL-logged and recorded in the catalog `events` table (FR-R1/R2).
 
-**Plans**: 7 plansPlans:
+**Plans**: 10 plans (7 original + 3 gap-closure from verification)
 **Wave 1**
 
 - [x] 01-01-PLAN.md — Skeleton A: uv scaffold + CLI group (--config) + WAL SQLite catalog (single-writer, §10, binding + free-space columns) + Platform adapter (identity incl free space)
@@ -76,6 +76,17 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Wave 7** *(blocked on Wave 6 completion)*
 
 - [x] 01-07-PLAN.md — Status dashboard + FR-R2 JSONL/events audit trail + NFR-3 concurrent-drive throughput benchmark (FR-R1/R2, NFR-3)
+
+#### Gap Closure *(verification found 3 blocker/partial gaps; plans 01-08..01-10)*
+
+**Gap-Closure Wave 1** *(01-08 and 01-10 touch disjoint files — run concurrently)*
+
+- [ ] 01-08-PLAN.md — Gap #1: walk-time `stat()` failure recorded as a durable files.error row and never aborts the scan; poison file becomes a resume-skip member; escaping exception leaves scans row resumable (FR-S4, FR-S1, NFR-2)
+- [ ] 01-10-PLAN.md — Gap #3: resolve the backing `/dev` device node before SMART probe so a real prefail is observable on macOS; end-to-end prefail gate flags suspect + blocks scan without --accept-risk (FR-D5)
+
+**Gap-Closure Wave 2** *(01-09 shares commands/scan.py with 01-08 — blocked on 01-08)*
+
+- [ ] 01-09-PLAN.md — Gap #2: fail-fast CatalogWriter (observable thread death, timeout-based submit, non-blocking close) + scan-command failure surfaced as ClickException with scans row left resumable — no silent row loss, no indefinite hang (NFR-2)
 
 ### Phase 2: Disposition, Ingest & Dedup (M1)
 
@@ -180,7 +191,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Walking Skeleton (M0) | 7/7 | Gaps Found | - |
+| 1. Walking Skeleton (M0) | 7/10 | Gap Closure Planned | - |
 | 2. Disposition, Ingest & Dedup (M1) | 0/TBD | Not started | - |
 | 3. Classification (M2) | 0/TBD | Not started | - |
 | 4. Archive (M3) | 0/TBD | Not started | - |
