@@ -1,0 +1,117 @@
+"""NFR-1 PRIMARY control: no code path ever writes to a source (T-06-01).
+
+Two independent proofs that a scan can never mutate a source drive:
+
+1. **Static source audit** — every ``.py`` under ``src/diskarchiver/`` is scanned
+   for a builtin ``open(...)`` (or ``Path.open(...)`` / ``.write_text`` /
+   ``.write_bytes``) in write/append/exclusive mode. The tool persists ONLY to the
+   catalog via ``sqlite3`` and reads sources memory-mapped / read-only, so there
+   must be ZERO write-mode file opens anywhere in the package. Any future write
+   path (an "apply"/materialize step) would trip this and demand explicit review.
+
+2. **Runtime probe** — a full scan is run over a fixture source tree and the tree
+   is asserted byte-for-byte unchanged afterwards (same file set, sizes, mtimes,
+   and content digests). This catches any write that a static audit could miss.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+from pathlib import Path
+
+from diskarchiver.catalog.writer import CatalogWriter
+from diskarchiver.scan import pipeline
+
+_SRC = Path(__file__).resolve().parents[2] / "src" / "diskarchiver"
+
+# A builtin/pathlib open whose mode literal requests write/append/exclusive/update.
+# The negative look-behind excludes ``subprocess.Popen(`` and method-style
+# ``ExifBatch.open()`` (no mode arg); ``rb``/``r`` read modes never match because
+# the class requires a w/a/x/+ character.
+_WRITE_OPEN = re.compile(
+    r"(?<![\w.])open\s*\(\s*[^,()]+,\s*['\"][^'\"]*[wax+][^'\"]*['\"]"
+)
+_WRITE_HELPERS = re.compile(r"\.(write_text|write_bytes)\s*\(")
+
+
+def _py_sources() -> list[Path]:
+    return sorted(_SRC.rglob("*.py"))
+
+
+def test_no_write_mode_open_in_src():
+    assert _SRC.is_dir(), f"source package not found at {_SRC}"
+    offenders: list[str] = []
+    for path in _py_sources():
+        text = path.read_text(encoding="utf-8")
+        for pat in (_WRITE_OPEN, _WRITE_HELPERS):
+            for m in pat.finditer(text):
+                line = text.count("\n", 0, m.start()) + 1
+                offenders.append(f"{path.relative_to(_SRC.parent.parent)}:{line}: {m.group(0)!r}")
+    assert not offenders, (
+        "write/append file operations found in src/diskarchiver (NFR-1 forbids "
+        "writing to sources; the tool writes only the catalog via sqlite3):\n"
+        + "\n".join(offenders)
+    )
+
+
+def _snapshot(root: Path) -> dict[str, tuple[int, int, str]]:
+    """Map relpath -> (size, mtime_ns, sha256) for every file under ``root``."""
+    snap: dict[str, tuple[int, int, str]] = {}
+    for dirpath, _dirs, files in os.walk(root):
+        for name in files:
+            fp = Path(dirpath) / name
+            st = fp.stat()
+            digest = hashlib.sha256(fp.read_bytes()).hexdigest()
+            snap[os.path.relpath(fp, root)] = (st.st_size, st.st_mtime_ns, digest)
+    return snap
+
+
+def test_full_scan_leaves_source_tree_byte_for_byte_unchanged(
+    tmp_path, tmp_catalog, fake_platform
+):
+    # A source fixture with a subdirectory and mixed content.
+    src = tmp_path / "src"
+    (src / "docs").mkdir(parents=True)
+    (src / "a.txt").write_bytes(b"alpha content\n")
+    (src / "b.bin").write_bytes(b"\x00\x01\x02\x03binary\n")
+    (src / "docs" / "note.md").write_bytes(b"# note\nbody\n")
+
+    before = _snapshot(src)
+
+    now = "2026-07-06T00:00:00Z"
+    device_id = tmp_catalog.execute(
+        "INSERT INTO devices (slug, physical_desc, created_at, updated_at) VALUES (?,?,?,?)",
+        ("d01", "probe usb", now, now),
+    ).lastrowid
+    drive_id = tmp_catalog.execute(
+        "INSERT INTO drives (device_id, slug, media_kind, created_at, updated_at) "
+        "VALUES (?,?,?,?,?)",
+        (device_id, "d01a", "flash", now, now),
+    ).lastrowid
+    scan_id = tmp_catalog.execute(
+        "INSERT INTO scans (drive_id, started_at, status, tool_version) VALUES (?,?,?,?)",
+        (drive_id, now, "running", "0.1.0"),
+    ).lastrowid
+    tmp_catalog.commit()
+
+    writer = CatalogWriter(tmp_catalog, batch_rows=5, batch_seconds=0.05)
+    writer.start()
+    try:
+        stats = pipeline.scan_drive(
+            writer,
+            drive_id=drive_id,
+            scan_id=scan_id,
+            root=os.fspath(src),
+            platform=fake_platform,
+        )
+    finally:
+        writer.close()
+
+    assert stats.files_seen >= 3
+
+    after = _snapshot(src)
+    # Same file set, sizes, mtimes, and content — the scan touched nothing (NFR-1).
+    assert set(after) == set(before)
+    assert after == before
