@@ -31,10 +31,19 @@ from typing import Any
 
 from ..config import Config
 
-# SMART tri-state values (single source of truth; mirrors platform.base.SmartStatus).
-SMART_PASSED = "passed"
-SMART_PREFAIL = "prefail"
-SMART_UNAVAILABLE = "unavailable"
+# SMART tri-state values — re-exported from the platform boundary (the single
+# source of truth) so callers can use `health.SMART_*` without importing the
+# adapter layer. 'unavailable' is NEVER healthy (D-11 / G-13).
+from ..platform.base import SMART_PASSED, SMART_PREFAIL, SMART_UNAVAILABLE
+
+__all__ = [
+    "SMART_PASSED",
+    "SMART_PREFAIL",
+    "SMART_UNAVAILABLE",
+    "HealthMonitor",
+    "smart_is_healthy",
+    "smart_blocks_scan",
+]
 
 # media_kind → profile fallback when no profile explicitly claims the kind.
 _FALLBACK_PROFILE = "default"

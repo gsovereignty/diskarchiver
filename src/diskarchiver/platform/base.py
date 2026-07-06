@@ -17,6 +17,13 @@ from dataclasses import dataclass
 # read-error/latency monitor".
 SmartStatus = str  # one of: 'passed' | 'prefail' | 'unavailable'
 
+# Canonical tri-state string values — the single source of truth shared by the
+# platform adapters and the health interpreter (scan.health). 'unavailable' is a
+# first-class value and is NEVER healthy (D-11 / G-13).
+SMART_PASSED = "passed"
+SMART_PREFAIL = "prefail"
+SMART_UNAVAILABLE = "unavailable"
+
 
 @dataclass(frozen=True)
 class VolumeIdentity:

@@ -9,14 +9,17 @@ file is never recorded as complete (Pitfall 2). Idempotent
 ``ON CONFLICT(drive_id, path) DO UPDATE`` makes duplicate rows structurally
 impossible, which is the groundwork for kill-9 resume (Plan 01-03+).
 
-Multi-drive concurrency correctness comes entirely from the single writer;
-health monitoring, resume skip-already-hashed, and signal handling are later
-plans. No source path is ever opened for writing anywhere here (NFR-1).
+Multi-drive concurrency correctness comes entirely from the single writer. An
+optional per-drive :class:`~diskarchiver.scan.health.HealthMonitor` (Plan 01-04)
+consumes each read's latency/errno and halts ONLY this drive's pipeline on a
+fault (D-12); resume skip-already-hashed and signal handling are later plans. No
+source path is ever opened for writing anywhere here (NFR-1).
 """
 
 from __future__ import annotations
 
 import os
+import time
 from dataclasses import dataclass
 
 from . import hasher, walk
@@ -46,6 +49,8 @@ class ScanStats:
     files_seen: int = 0
     bytes_hashed: int = 0
     errors: int = 0
+    halted: bool = False  # True if the health monitor halted THIS drive (FR-D5/D-12)
+    halt_reason: str | None = None
 
 
 def scan_drive(
@@ -56,23 +61,37 @@ def scan_drive(
     root: str | os.PathLike[str],
     platform,
     cutoff_bytes: int = hasher.DEFAULT_MULTITHREAD_CUTOFF_BYTES,
+    health_monitor=None,
+    hash_fn=None,
 ) -> ScanStats:
     """Walk ``root`` read-only, hash regular files, and submit rows via ``writer``.
 
-    Returns the :class:`ScanStats` for the caller to record on the ``scans`` row.
+    When a ``health_monitor`` is supplied, each regular file's read latency and
+    errno feed the monitor; if it trips (``should_halt``) the walk stops for THIS
+    drive only (D-12 — concurrent drives are untouched because each has its own
+    monitor) and ``ScanStats.halted`` is set. ``hash_fn`` (default
+    :func:`hasher.hash_file`) is injectable so a synthetic reader can drive
+    fault-injection tests. Returns the :class:`ScanStats` for the caller.
     """
+    _hash = hash_fn if hash_fn is not None else hasher.hash_file
     stats = ScanStats()
     for entry in walk.walk(root, platform):
         stats.files_seen += 1
         digest: bytes | None = None
         error: str | None = None
         if entry.is_regular:
+            t0 = time.perf_counter()
+            errno: int | None = None
             try:
-                digest = hasher.hash_file(entry.abs_path, entry.size, cutoff_bytes)
+                digest = _hash(entry.abs_path, entry.size, cutoff_bytes)
                 stats.bytes_hashed += entry.size
-            except OSError as exc:  # FR-S4 groundwork: record, never abort the walk.
+            except OSError as exc:  # FR-S4: record, never abort on an isolated error.
                 error = f"errno={exc.errno}: {exc.strerror}"
+                errno = exc.errno
                 stats.errors += 1
+            latency_s = time.perf_counter() - t0
+            if health_monitor is not None:
+                health_monitor.observe(latency_s, errno)
         row = (
             drive_id,
             scan_id,
@@ -87,4 +106,10 @@ def scan_drive(
             error,
         )
         writer.submit(FILE_UPSERT_SQL, [row])
+        # A health fault halts ONLY this drive's pipeline (D-12); flush the row
+        # already submitted, then stop the walk and let the caller flag suspect.
+        if health_monitor is not None and health_monitor.should_halt():
+            stats.halted = True
+            stats.halt_reason = health_monitor.trip_reason
+            break
     return stats

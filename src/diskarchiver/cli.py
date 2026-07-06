@@ -62,12 +62,22 @@ def register(ctx: click.Context, path: str, description: str, slug: str | None) 
 @main.command()
 @click.argument("path", type=click.Path(exists=True, file_okay=False))
 @click.option("--confirm", "confirm_slug", default=None, help="Bypass the prompt and bind <slug>.")
+@click.option(
+    "--accept-risk",
+    "accept_risk",
+    is_flag=True,
+    default=False,
+    help="Session-scoped health waiver: suppress the read-error/SMART halt for "
+    "this attach only (a fresh attach re-arms monitoring). [FR-D5/D-10]",
+)
 @click.pass_context
-def attach(ctx: click.Context, path: str, confirm_slug: str | None) -> None:
+def attach(
+    ctx: click.Context, path: str, confirm_slug: str | None, accept_risk: bool
+) -> None:
     """Attach a volume: confirm identity and persist the mount-point binding (FR-D3/D3a)."""
     from .commands import attach as impl
 
-    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], path, confirm_slug))
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], path, confirm_slug, accept_risk))
 
 
 @main.command()

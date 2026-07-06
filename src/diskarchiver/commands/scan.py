@@ -13,30 +13,68 @@ the single-writer discipline is preserved.
 
 from __future__ import annotations
 
+import json
+
 import click
 
 from .. import __version__, events
 from ..catalog.writer import CatalogWriter
-from ..scan import hasher, pipeline
+from ..scan import hasher, health, pipeline
 from . import open_catalog, resolve_platform
+
+
+def _latest_attach_session(conn, slug: str) -> dict:
+    """Return the most recent attach session's detail (smart + waiver) for ``slug``.
+
+    The ``--accept-risk`` waiver is session-scoped and event-logged (D-10): it
+    lives on the latest ``attach`` event, so a fresh attach without the flag
+    re-arms full monitoring automatically.
+    """
+    row = conn.execute(
+        "SELECT detail FROM events WHERE kind='attach' AND subject=? ORDER BY id DESC LIMIT 1",
+        (slug,),
+    ).fetchone()
+    if row is None or row[0] is None:
+        return {}
+    try:
+        return json.loads(row[0])
+    except (TypeError, ValueError):
+        return {}
 
 
 def run(config_path: str | None, slug: str) -> list[str]:
     cfg, conn = open_catalog(config_path)
     try:
         row = conn.execute(
-            "SELECT id, mount_point FROM drives WHERE slug=?", (slug,)
+            "SELECT id, device_id, mount_point, media_kind FROM drives WHERE slug=?",
+            (slug,),
         ).fetchone()
         if row is None:
             raise click.ClickException(f"no registered drive with slug '{slug}'.")
-        drive_id, mount_point = row
+        drive_id, device_id, mount_point, media_kind = row
         if not mount_point:
             raise click.ClickException(
                 f"drive '{slug}' has no confirmed attachment binding — "
                 f"run 'attach <path> --confirm {slug}' first (FR-D3a)."
             )
 
+        # SMART prefail at attach gates scanning behind --accept-risk (FR-D5, D-10).
+        session = _latest_attach_session(conn, slug)
+        accept_risk = bool(session.get("accept_risk"))
+        if health.smart_blocks_scan(session.get("smart", "")) and not accept_risk:
+            raise click.ClickException(
+                f"drive '{slug}' reported SMART PREFAIL at attach — scanning is "
+                f"blocked. Re-attach with '--accept-risk' to waive for this session "
+                f"(FR-D5/D-10)."
+            )
+
         platform = resolve_platform()
+
+        # Per-drive read-error/latency monitor (D-12: a fault halts only this
+        # drive). A session waiver suppresses halts for this run (D-10).
+        monitor = health.HealthMonitor(
+            media_kind, cfg.health_profiles, accept_risk=accept_risk
+        )
 
         started = events.utc_now()
         scan_id = conn.execute(
@@ -64,25 +102,49 @@ def run(config_path: str | None, slug: str) -> list[str]:
                 root=mount_point,
                 platform=platform,
                 cutoff_bytes=cutoff,
+                health_monitor=monitor,
             )
         finally:
             writer.close()
 
         finished = events.utc_now()
+        scan_status = "halted-health" if stats.halted else "complete"
         conn.execute(
             "UPDATE scans SET finished_at=?, status=?, files_seen=?, bytes_hashed=?, errors=? "
             "WHERE id=?",
-            (finished, "complete", stats.files_seen, stats.bytes_hashed, stats.errors, scan_id),
+            (finished, scan_status, stats.files_seen, stats.bytes_hashed, stats.errors, scan_id),
         )
-        conn.execute(
-            "UPDATE drives SET status=?, updated_at=? WHERE id=?", ("scanned", finished, drive_id)
-        )
+        if stats.halted:
+            # A health fault: flag the physical device suspect and audit the halt.
+            # The drive is NOT marked 'scanned' — the scan did not complete.
+            conn.execute(
+                "UPDATE devices SET health=?, updated_at=? WHERE id=?",
+                ("suspect", finished, device_id),
+            )
+            events.emit(
+                conn,
+                "health-halt",
+                slug,
+                {
+                    "scan_id": scan_id,
+                    "reason": stats.halt_reason,
+                    "profile": monitor.profile_name,
+                    "files_seen": stats.files_seen,
+                    "errors": stats.errors,
+                },
+            )
+        else:
+            conn.execute(
+                "UPDATE drives SET status=?, updated_at=? WHERE id=?",
+                ("scanned", finished, drive_id),
+            )
         events.emit(
             conn,
             "scan",
             slug,
             {
                 "scan_id": scan_id,
+                "status": scan_status,
                 "files_seen": stats.files_seen,
                 "bytes_hashed": stats.bytes_hashed,
                 "errors": stats.errors,
@@ -90,6 +152,12 @@ def run(config_path: str | None, slug: str) -> list[str]:
         )
         conn.commit()
 
+        if stats.halted:
+            return [
+                f"HALTED '{slug}' (health): {stats.halt_reason}. "
+                f"{stats.files_seen} files seen before halt, {stats.errors} errors. "
+                f"Drive flagged suspect; re-attach with '--accept-risk' to override."
+            ]
         return [
             f"Scanned '{slug}': {stats.files_seen} files seen, "
             f"{stats.bytes_hashed} bytes hashed, {stats.errors} errors."

@@ -23,6 +23,7 @@ import click
 
 from .. import events
 from ..identity import detect_contradiction, propose_match
+from ..scan import health
 from . import open_catalog, resolve_platform
 from .register import create_drive
 
@@ -98,7 +99,12 @@ def _interactive_attach(conn: sqlite3.Connection, identity) -> tuple[dict, str]:
     return _find_drive(conn, chosen), "new"
 
 
-def run(config_path: str | None, path: str, confirm_slug: str | None) -> list[str]:
+def run(
+    config_path: str | None,
+    path: str,
+    confirm_slug: str | None,
+    accept_risk: bool = False,
+) -> list[str]:
     cfg, conn = open_catalog(config_path)
     try:
         platform = resolve_platform()
@@ -134,6 +140,15 @@ def run(config_path: str | None, path: str, confirm_slug: str | None) -> list[st
         ro = platform.mount_source_readonly(path)
         mount_point = os.fspath(path)
         now = events.utc_now()
+
+        # SMART at attach (FR-D5, best-effort). Tri-state — 'unavailable' is warned
+        # and continued (D-11), NEVER treated as healthy (G-13); 'prefail' warns
+        # prominently and gates scanning behind --accept-risk. The result and any
+        # waiver are recorded on the attach session (event-logged, D-10/FR-R2).
+        smart = platform.query_smart(mount_point)
+        smart_status = smart.status
+        prefail = health.smart_blocks_scan(smart_status)
+
         conn.execute(
             "UPDATE drives SET mount_point=?, attached_at=?, updated_at=? WHERE id=?",
             (mount_point, now, now, drive["id"]),
@@ -147,13 +162,46 @@ def run(config_path: str | None, path: str, confirm_slug: str | None) -> list[st
                 "decision": decision,
                 "enforced_by": ro.enforced_by,
                 "mechanism": ro.mechanism,
+                "smart": smart_status,
+                "accept_risk": bool(accept_risk),
             },
         )
+        if accept_risk:
+            # A session-scoped, event-logged waiver (D-10): a fresh attach without
+            # --accept-risk re-arms full monitoring.
+            events.emit(
+                conn,
+                "accept-risk",
+                drive["slug"],
+                {"scope": "session", "smart": smart_status},
+            )
+        if prefail:
+            # Prominent SMART prefail — flag the physical device suspect.
+            (device_id,) = conn.execute(
+                "SELECT device_id FROM drives WHERE id=?", (drive["id"],)
+            ).fetchone()
+            conn.execute(
+                "UPDATE devices SET health=?, updated_at=? WHERE id=?",
+                ("suspect", now, device_id),
+            )
         conn.commit()
 
-        return [
+        lines = [
             f"Attached '{drive['slug']}' at {mount_point} "
             f"(decision={decision}, read-only enforced_by={ro.enforced_by})."
         ]
+        lines.append(f"SMART: {smart_status}.")
+        if prefail and not accept_risk:
+            lines.append(
+                "WARNING: SMART reports PREFAIL — this drive is failing. Scanning is "
+                f"blocked until you re-attach with '--accept-risk' (attach {mount_point} "
+                f"--confirm {drive['slug']} --accept-risk)."
+            )
+        elif accept_risk:
+            lines.append(
+                "Health waiver ACTIVE for this session (--accept-risk): halts are "
+                "suppressed until the next fresh attach (D-10)."
+            )
+        return lines
     finally:
         conn.close()

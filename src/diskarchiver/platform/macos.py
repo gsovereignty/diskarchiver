@@ -9,17 +9,40 @@ cleanly when smartctl is absent, D-11), and birthtime via ``st_birthtime``
 
 from __future__ import annotations
 
+import json
 import os
 import plistlib
 import shutil
 import subprocess
 from datetime import UTC, datetime
 
-from .base import Platform, ReadOnlyResult, SmartResult, VolumeIdentity
+from .base import (
+    SMART_PASSED,
+    SMART_PREFAIL,
+    SMART_UNAVAILABLE,
+    Platform,
+    ReadOnlyResult,
+    SmartResult,
+    VolumeIdentity,
+)
 
 # diskutil timeout — identity is a fast local call.
 _DISKUTIL_TIMEOUT_S = 15
 _SMARTCTL_TIMEOUT_S = 15
+
+# Ordered SMART device-type probe for USB bridges (B4/Q-23). ``auto`` uses the
+# drivedb; the remainder are the common SAT/USB passthrough transports tried in
+# turn, each bounded by a per-attempt timeout. If none yields a verdict the
+# result is 'unavailable' — NEVER 'healthy' (D-11 / G-13).
+_SMART_PROBE_DEVICE_TYPES = (
+    "auto",
+    "sat",
+    "sat,12",
+    "sat,16",
+    "usbjmicron",
+    "usbsunplus",
+    "usbcypress",
+)
 
 
 def _media_kind_from_plist(info: dict) -> str:
@@ -99,9 +122,11 @@ class MacOSPlatform(Platform):
         # If smartctl is not installed, this is 'unavailable' — NEVER healthy
         # (D-11/G-13). The read-error/latency monitor is the primary signal.
         if shutil.which("smartctl") is None:
-            return SmartResult(status="unavailable", device_type=None)
-        # Minimal probe here; the full ordered -d probe (B4/Q-23) lands in Plan 01-04.
-        for dtype in ("auto", "sat"):
+            return SmartResult(status=SMART_UNAVAILABLE, device_type=None)
+        # Full ordered -d probe over USB bridges (B4/Q-23): try each transport in
+        # turn with a per-attempt timeout; the first that yields a smart_status
+        # wins. If none does, the result is 'unavailable' (never healthy).
+        for dtype in _SMART_PROBE_DEVICE_TYPES:
             try:
                 out = subprocess.run(
                     ["smartctl", "--json", "-H", "-d", dtype, device],
@@ -109,18 +134,16 @@ class MacOSPlatform(Platform):
                     timeout=_SMARTCTL_TIMEOUT_S,
                     text=True,
                 )
-                import json
-
                 payload = json.loads(out.stdout or "{}")
                 smart_status = payload.get("smart_status")
                 if smart_status is not None:
                     return SmartResult(
-                        status="passed" if smart_status.get("passed") else "prefail",
+                        status=SMART_PASSED if smart_status.get("passed") else SMART_PREFAIL,
                         device_type=dtype,
                     )
             except (OSError, subprocess.SubprocessError, ValueError):
                 continue
-        return SmartResult(status="unavailable", device_type=None)
+        return SmartResult(status=SMART_UNAVAILABLE, device_type=None)
 
     def read_birthtime(self, path: str) -> str | None:
         try:
