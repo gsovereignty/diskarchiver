@@ -149,12 +149,21 @@ def scan_drive(
             return False
 
         digest: bytes | None = None
-        error: str | None = None
+        # A walk-time metadata-read (stat) failure is carried on the entry (FR-S4);
+        # it is turned into a durable files.error row here exactly as a hash-time
+        # OSError is, and hashing is skipped (there is nothing readable to hash).
+        error: str | None = entry.error
         mime: str | None = None
         kind: str | None = None
         exif_json: str | None = None
         flags = entry.flags
-        if entry.is_regular:
+        if entry.error is not None:
+            # Walk-time failure: record it (no hash) and do NOT feed the health
+            # monitor a read-latency sample — a stat failure has no meaningful read
+            # latency, and the monitor's consecutive-error logic is fed by hash-read
+            # errors only (T-08-04 durable record without a spurious health trip).
+            stats.errors += 1
+        elif entry.is_regular:
             t0 = time.perf_counter()
             errno: int | None = None
             try:
