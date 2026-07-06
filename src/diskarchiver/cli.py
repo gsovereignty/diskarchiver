@@ -92,12 +92,19 @@ def scan(ctx: click.Context, slug: str) -> None:
 
 @main.command()
 @click.argument("slug", required=False)
+@click.option(
+    "--json",
+    "json_output",
+    is_flag=True,
+    default=False,
+    help="Emit machine-readable JSON instead of the plain table (D-05).",
+)
 @click.pass_context
-def status(ctx: click.Context, slug: str | None) -> None:
+def status(ctx: click.Context, slug: str | None, json_output: bool) -> None:
     """Report the fleet dashboard, or one drive's counts/health (FR-R1)."""
     from .commands import status as impl
 
-    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], slug))
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], slug, json_output))
 
 
 if __name__ == "__main__":
