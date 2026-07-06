@@ -159,31 +159,62 @@ def run(config_path: str | None, slug: str) -> list[str]:
                 finally:
                     writer.close()
             except Exception as exc:
-                # Defense-in-depth (NFR-2, T-08-04): Task 1 already turns per-file
-                # read errors into durable rows, so the pipeline should not raise —
-                # but if any exception still escapes, the scans row must be left in a
-                # RESUMABLE state, never stranded 'running' forever (which would make
-                # an interrupted scan indistinguishable and un-continuable). Mark it
-                # 'interrupted' with finished_at and surface the reason. (Translating
-                # writer-death into a specific prompt failure is Plan 01-09's concern;
-                # here we only guarantee the generation stays resumable.)
+                # NFR-2 completeness + liveness (T-09-01/T-09-02): the destination
+                # catalog-write path can fail mid-scan (SQLITE_FULL / SQLITE_IOERR),
+                # killing the writer thread. Task 1 makes that death fail FAST — the
+                # captured write error is re-raised by ``submit()``/``close()`` instead
+                # of hanging on a full queue — and it surfaces here. (Task 1 of Plan
+                # 01-08 also turns per-file READ errors into durable rows, so a raise
+                # here is a genuine escaping failure.) Either way the scans row must be
+                # left in a RESUMABLE state, never stranded 'running' forever, and the
+                # operator must see a clean error — not a raw sqlite3 traceback. The
+                # already-hashed committed batches are valid checkpoints, so mark the
+                # generation 'interrupted' with finished_at and record the reason in
+                # the audit log (FR-R2 dual-write) so the failure is never silent.
+                #
+                # ``writer.close()`` in the inner finally can itself re-raise the
+                # captured write error; that path also lands here and is translated to
+                # the same ClickException, so a close-time raise never masks the failure
+                # or escapes as a traceback.
+                reason = str(exc) or exc.__class__.__name__
                 with contextlib.suppress(Exception):
                     conn.execute(
                         "UPDATE scans SET status='interrupted', finished_at=? WHERE id=?",
                         (events.utc_now(), scan_id),
                     )
+                    events.emit(
+                        conn,
+                        "scan-interrupted",
+                        slug,
+                        {
+                            "scan_id": scan_id,
+                            "reason": reason,
+                            "error_type": exc.__class__.__name__,
+                        },
+                    )
                     conn.commit()
                 raise click.ClickException(
-                    f"scan of '{slug}' was interrupted by an unexpected error "
-                    f"({exc}); the generation is left resumable — re-run 'scan {slug}'."
+                    f"scan of '{slug}' failed writing to the destination catalog "
+                    f"({reason}); the generation is left resumable with its "
+                    f"already-hashed rows intact — re-run 'scan {slug}'."
                 ) from exc
 
         finished = events.utc_now()
         scan_status = "halted-health" if stats.halted else "complete"
+        # bytes_hashed derived from the COMMITTED truth, not the in-memory counter:
+        # stats.bytes_hashed only counts NEW bytes hashed in THIS generation, so on a
+        # resumed scan it under-counts the pre-kill committed bytes. Summing the size
+        # of every hashed row for the generation reports the accurate total after a
+        # kill-9 resume (files_seen/errors stay from stats — they are this-run tallies).
+        (bytes_hashed,) = conn.execute(
+            "SELECT COALESCE(SUM(size), 0) FROM files "
+            "WHERE drive_id=? AND scan_id=? AND hash IS NOT NULL",
+            (drive_id, scan_id),
+        ).fetchone()
         conn.execute(
             "UPDATE scans SET finished_at=?, status=?, files_seen=?, bytes_hashed=?, errors=? "
             "WHERE id=?",
-            (finished, scan_status, stats.files_seen, stats.bytes_hashed, stats.errors, scan_id),
+            (finished, scan_status, stats.files_seen, bytes_hashed, stats.errors, scan_id),
         )
         if stats.halted:
             # A health fault: flag the physical device suspect and audit the halt.
@@ -217,7 +248,7 @@ def run(config_path: str | None, slug: str) -> list[str]:
                 "scan_id": scan_id,
                 "status": scan_status,
                 "files_seen": stats.files_seen,
-                "bytes_hashed": stats.bytes_hashed,
+                "bytes_hashed": bytes_hashed,
                 "errors": stats.errors,
             },
         )
@@ -235,7 +266,7 @@ def run(config_path: str | None, slug: str) -> list[str]:
         )
         return [
             f"{verb} '{slug}': {stats.files_seen} files seen, "
-            f"{stats.bytes_hashed} bytes hashed, {stats.errors} errors{skipped}."
+            f"{bytes_hashed} bytes hashed, {stats.errors} errors{skipped}."
         ]
     finally:
         conn.close()
