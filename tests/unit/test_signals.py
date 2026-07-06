@@ -108,7 +108,7 @@ def test_mime_none_for_unrecognized_binary():
 
 # ── text-encoding sniff ────────────────────────────────────────────────────────
 def test_text_encoding_utf8_vs_latin1_differ():
-    utf8 = "café résumé\n".encode("utf-8")
+    utf8 = "café résumé\n".encode()
     latin1 = "café résumé\n".encode("latin-1")
     enc_utf8 = signals.sniff_text_encoding(utf8)
     enc_latin1 = signals.sniff_text_encoding(latin1)
