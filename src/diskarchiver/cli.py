@@ -6,9 +6,8 @@ A ``click`` command group exposing the flat M0 verbs (D-01) ``register`` /
 loads its configuration from that override (or the baked-in defaults when
 absent, D-15).
 
-In Plan 01-01 (foundation) the four verbs are intentionally thin stubs that
-raise ``NotImplementedError`` — the end-to-end skeleton test is RED here and is
-turned GREEN in Plan 01-02, which wires the real scan pipeline and commands.
+The four verbs delegate to the ``diskarchiver.commands`` implementations, each of
+which loads its catalog/config from the resolved ``--config`` override (D-16/B3).
 """
 
 from __future__ import annotations
@@ -43,7 +42,9 @@ def main(ctx: click.Context, config_path: str | None) -> None:
     ctx.obj[CONFIG_OBJ_KEY] = config_path
 
 
-_NOT_WIRED = "wired in Plan 01-02 (this is the RED walking-skeleton state)"
+def _echo(lines: list[str]) -> None:
+    for line in lines:
+        click.echo(line)
 
 
 @main.command()
@@ -53,7 +54,9 @@ _NOT_WIRED = "wired in Plan 01-02 (this is the RED walking-skeleton state)"
 @click.pass_context
 def register(ctx: click.Context, path: str, description: str, slug: str | None) -> None:
     """Register a volume: capture identity + a mandatory physical description (FR-D1/D2)."""
-    raise NotImplementedError(f"register is {_NOT_WIRED}")
+    from .commands import register as impl
+
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], path, description, slug))
 
 
 @main.command()
@@ -62,7 +65,9 @@ def register(ctx: click.Context, path: str, description: str, slug: str | None) 
 @click.pass_context
 def attach(ctx: click.Context, path: str, confirm_slug: str | None) -> None:
     """Attach a volume: confirm identity and persist the mount-point binding (FR-D3/D3a)."""
-    raise NotImplementedError(f"attach is {_NOT_WIRED}")
+    from .commands import attach as impl
+
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], path, confirm_slug))
 
 
 @main.command()
@@ -70,7 +75,9 @@ def attach(ctx: click.Context, path: str, confirm_slug: str | None) -> None:
 @click.pass_context
 def scan(ctx: click.Context, slug: str) -> None:
     """Scan a bound volume read-only: BLAKE3 every file into the catalog (FR-S*)."""
-    raise NotImplementedError(f"scan is {_NOT_WIRED}")
+    from .commands import scan as impl
+
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], slug))
 
 
 @main.command()
@@ -78,7 +85,9 @@ def scan(ctx: click.Context, slug: str) -> None:
 @click.pass_context
 def status(ctx: click.Context, slug: str | None) -> None:
     """Report the fleet dashboard, or one drive's counts/health (FR-R1)."""
-    raise NotImplementedError(f"status is {_NOT_WIRED}")
+    from .commands import status as impl
+
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], slug))
 
 
 if __name__ == "__main__":
