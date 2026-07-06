@@ -99,6 +99,14 @@ def run(config_path: str | None, slug: str) -> list[str]:
             ).fetchall()
             skip_paths = frozenset(r[0] for r in done)
             conn.execute("UPDATE scans SET status='running' WHERE id=?", (scan_id,))
+            # FR-R2/FR-R4: the scan-open lifecycle transition is audited (dual-write
+            # events row + JSONL line) atomically with reopening the generation.
+            events.emit(
+                conn,
+                "scan-open",
+                slug,
+                {"scan_id": scan_id, "resumed": True, "skip_paths": len(skip_paths)},
+            )
             conn.commit()
         else:
             started = events.utc_now()
@@ -108,6 +116,12 @@ def run(config_path: str | None, slug: str) -> list[str]:
             ).lastrowid
             resuming = False
             skip_paths = frozenset()
+            events.emit(
+                conn,
+                "scan-open",
+                slug,
+                {"scan_id": scan_id, "resumed": False},
+            )
             conn.commit()
 
         cutoff = int(
