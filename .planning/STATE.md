@@ -4,13 +4,13 @@ milestone: v1.0
 milestone_name: milestone
 status: executing
 stopped_at: Completed 01-01-PLAN.md (walking-skeleton foundation)
-last_updated: "2026-07-06T10:54:18.602Z"
+last_updated: "2026-07-06T11:11:32.736Z"
 last_activity: 2026-07-06
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 7
-  completed_plans: 5
+  completed_plans: 6
   percent: 0
 ---
 
@@ -26,7 +26,7 @@ See: .planning/PROJECT.md (updated 2026-07-06)
 ## Current Position
 
 Phase: 01 (walking-skeleton) — EXECUTING
-Plan: 6 of 7 (next: 01-02 — thin scan pipeline + wired commands → e2e GREEN)
+Plan: 7 of 7 (next: 01-02 — thin scan pipeline + wired commands → e2e GREEN)
 Status: Ready to execute
 Last activity: 2026-07-06
 
@@ -56,6 +56,7 @@ Progress: [█░░░░░░░░░] 14%
 | Phase 01 P01-03 | ~6min | 2 tasks | 6 files |
 | Phase 01 P01-04 | ~15min | 2 tasks | 9 files |
 | Phase 01 P01-05 | ~20min | 2 tasks | 4 files |
+| Phase 01 P01-06 | ~25min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -73,6 +74,8 @@ Recent decisions affecting current work:
 - [Phase ?]: Plan 01-04: --accept-risk waiver is event-only (attach event detail + accept-risk event); scan reads the latest attach event — session-scoped, fresh attach re-arms (D-10), no schema change.
 - [Phase ?]: Plan 01-04: SMART prefail gates the SCAN not the attach; attach warns+flags device suspect; unavailable never healthy (G-13); optical profile latency-only so correctable retries never trip (Pitfall 6).
 - [Phase ?]: Plan 01-05: text-encoding + selective EXIF stored in files.exif JSON grab-bag (no dedicated M0 column, R-OQ2); container flag derived from magic-byte kind==archive, never the extension.
+- [Phase ?]: Plan 01-06: catalog-as-checkpoint resume (D-13/D-14) — incomplete generation is continued (skip finished paths for the current scan_id, R-OQ1); a completed drive opens a NEW scans row and re-hashes fully (no silent no-op, no --rescan flag).
+- [Phase ?]: Plan 01-06: NFR-1 proven via static write-open audit + runtime source-unchanged probe; sleep-inhibit is a Platform capability (macOS caffeinate -dims -w pid) with a no-op default (NFR-9).
 
 ### Pending Todos
 
@@ -98,6 +101,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-07-06T10:52:00.608Z
+Last session: 2026-07-06T11:10:58.978Z
 Stopped at: Completed 01-01-PLAN.md (walking-skeleton foundation)
 Resume file: None

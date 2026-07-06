@@ -47,10 +47,10 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 - [x] **FR-S2** [M] (M0): Compute BLAKE3-256 of full content for every regular file — no
   metadata-only shortcuts.
 
-- [ ] **FR-S3** [M] (M0): Resumable scans — checkpoint continuously; re-run after interruption
+- [x] **FR-S3** [M] (M0): Resumable scans — checkpoint continuously; re-run after interruption
   continues without rework or duplicate rows.
 
-- [ ] **FR-S4** [M] (M0): Per-file read errors recorded (path, errno, offset) and never abort the
+- [x] **FR-S4** [M] (M0): Per-file read errors recorded (path, errno, offset) and never abort the
   scan; error manifest blocks retirement until waived.
 
 - [x] **FR-S5** [M] (M0): Extract lightweight content signals inline (MIME sniff, EXIF/QuickTime
@@ -210,7 +210,7 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 - [x] **NFR-1** [M] (M0): Source immutability — no code path writes to source drives; read-only mount
   where possible; enforced in code.
 
-- [ ] **NFR-2** [M] (M0): Resumability everywhere — any command killed at any point resumes without
+- [x] **NFR-2** [M] (M0): Resumability everywhere — any command killed at any point resumes without
   data loss or duplicate work (kill -9 chaos tests).
 
 - [ ] **NFR-3** [M] (M0): Throughput — hash+ingest sustains each drive's sequential read speed
@@ -258,7 +258,7 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 - [ ] **FR-F4** [S] (M4, if Immich): Near-duplicate review via Immich's duplicate utility (OR-1).
 - [ ] **FR-F5** [C] (M4): iPhoto/Aperture/Photos library extraction (osxphotos + raw-folder fallback, OR-4).
 - [ ] **FR-Q5** [C] (M2+): `export` of catalog subsets to JSON/CSV/parquet.
-- [ ] **NFR-9** [C] (M0+): Unattended sessions — sleep inhibited via platform adapter; notify on
+- [x] **NFR-9** [C] (M0+): Unattended sessions — sleep inhibited via platform adapter; notify on
   completion/error.
 
 ---

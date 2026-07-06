@@ -71,7 +71,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Wave 6** *(blocked on Wave 5 completion)*
 
-- [ ] 01-06-PLAN.md — Resumable scan: kill-9 resume + read-error capture + NFR-1 no-source-write audit + caffeinate wrap (FR-S3/S4, NFR-1/2/9)
+- [x] 01-06-PLAN.md — Resumable scan: kill-9 resume + read-error capture + NFR-1 no-source-write audit + caffeinate wrap (FR-S3/S4, NFR-1/2/9)
 
 **Wave 7** *(blocked on Wave 6 completion)*
 
@@ -180,7 +180,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Walking Skeleton (M0) | 5/7 | In Progress|  |
+| 1. Walking Skeleton (M0) | 6/7 | In Progress|  |
 | 2. Disposition, Ingest & Dedup (M1) | 0/TBD | Not started | - |
 | 3. Classification (M2) | 0/TBD | Not started | - |
 | 4. Archive (M3) | 0/TBD | Not started | - |
