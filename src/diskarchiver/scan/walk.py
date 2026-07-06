@@ -108,9 +108,27 @@ def _walk_dir(
     try:
         with os.scandir(abs_dir) as it:
             entries = list(it)
-    except OSError:
-        # An unreadable directory is skipped here; per-file error capture (FR-S4)
-        # and the read-error health monitor live in the scan pipeline.
+    except OSError as exc:
+        # FR-S4 file-vs-directory symmetry (WR-03): an unreadable directory must NOT
+        # vanish silently — that would leave every file beneath it neither hashed nor
+        # recorded as an error, a silent G1 completeness hole the scan would still
+        # report 'complete' over. Yield a durable error entry for the directory itself
+        # (mirroring the file-level stat guard in _make_entry): never descend, never
+        # touch the source. The pipeline writes it as a files.error row and it becomes
+        # a resume/reconciliation member so a still-unreadable subtree is re-affirmed.
+        nfc, path_raw = _relpath_nfc(rel_prefix)
+        flags = FLAG_HIDDEN if os.path.basename(abs_dir).startswith(".") else 0
+        yield WalkEntry(
+            abs_path=abs_dir,
+            path=nfc,
+            path_raw=path_raw,
+            size=0,
+            mtime=None,
+            birthtime=None,
+            flags=flags,
+            is_regular=False,
+            error=f"errno={exc.errno}: {exc.strerror} (directory unreadable)",
+        )
         return
     entries.sort(key=lambda e: os.fsencode(e.name))
     for entry in entries:
@@ -131,7 +149,25 @@ def _walk_dir(
             try:
                 dst = entry.stat(follow_symlinks=False)
                 dir_key = (dst.st_dev, dst.st_ino)
-            except OSError:
+            except OSError as exc:
+                # A stat failure on a directory dirent (WR-03): record a durable error
+                # entry rather than silently continuing, so the subtree is a machine-
+                # checkable gap (G1). Never descend — with no inode key we cannot run
+                # the loop/escape guard and cannot read it; the Pitfall 5 symlink and
+                # volume-containment guards above stay intact and no source is written.
+                nfc, path_raw = _relpath_nfc(rel)
+                flags = FLAG_HIDDEN if name.startswith(".") else 0
+                yield WalkEntry(
+                    abs_path=abs_path,
+                    path=nfc,
+                    path_raw=path_raw,
+                    size=0,
+                    mtime=None,
+                    birthtime=None,
+                    flags=flags,
+                    is_regular=False,
+                    error=f"errno={exc.errno}: {exc.strerror} (directory unreadable)",
+                )
                 continue
             if dir_key in visited_dirs or not _within_volume(abs_path, root_real):
                 continue

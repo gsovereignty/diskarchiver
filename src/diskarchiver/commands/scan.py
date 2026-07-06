@@ -201,20 +201,29 @@ def run(config_path: str | None, slug: str) -> list[str]:
 
         finished = events.utc_now()
         scan_status = "halted-health" if stats.halted else "complete"
-        # bytes_hashed derived from the COMMITTED truth, not the in-memory counter:
-        # stats.bytes_hashed only counts NEW bytes hashed in THIS generation, so on a
-        # resumed scan it under-counts the pre-kill committed bytes. Summing the size
-        # of every hashed row for the generation reports the accurate total after a
-        # kill-9 resume (files_seen/errors stay from stats — they are this-run tallies).
-        (bytes_hashed,) = conn.execute(
-            "SELECT COALESCE(SUM(size), 0) FROM files "
-            "WHERE drive_id=? AND scan_id=? AND hash IS NOT NULL",
+        # Terminal completeness tallies (bytes_hashed, files_seen, errors) are ALL
+        # derived from the COMMITTED truth for the generation, never the in-memory
+        # ScanStats counters: those count only THIS run's work, so on a RESUMED scan
+        # they under-count. bytes_hashed would miss pre-kill committed bytes; errors
+        # would miss prior-run error files that are `skip_paths` members (hash NULL,
+        # error set) and so are skipped BEFORE `stats.errors` increments (WR-02);
+        # files_seen is likewise a this-run walk tally. Summing/counting the
+        # generation's committed `files` rows makes the scans row, both audit events,
+        # and the operator summary a SINGLE source of truth that agrees with the files
+        # table — the machine-checkable G1 proof (mirrors 01-09's bytes_hashed fix;
+        # closes WR-02). `stats.files_skipped` stays a genuine this-run resume
+        # diagnostic and is intentionally kept from stats in the summary line.
+        bytes_hashed, files_seen, errors = conn.execute(
+            "SELECT COALESCE(SUM(size) FILTER (WHERE hash IS NOT NULL), 0), "
+            "COUNT(*), "
+            "COUNT(*) FILTER (WHERE error IS NOT NULL) "
+            "FROM files WHERE drive_id=? AND scan_id=?",
             (drive_id, scan_id),
         ).fetchone()
         conn.execute(
             "UPDATE scans SET finished_at=?, status=?, files_seen=?, bytes_hashed=?, errors=? "
             "WHERE id=?",
-            (finished, scan_status, stats.files_seen, bytes_hashed, stats.errors, scan_id),
+            (finished, scan_status, files_seen, bytes_hashed, errors, scan_id),
         )
         if stats.halted:
             # A health fault: flag the physical device suspect and audit the halt.
@@ -231,8 +240,8 @@ def run(config_path: str | None, slug: str) -> list[str]:
                     "scan_id": scan_id,
                     "reason": stats.halt_reason,
                     "profile": monitor.profile_name,
-                    "files_seen": stats.files_seen,
-                    "errors": stats.errors,
+                    "files_seen": files_seen,
+                    "errors": errors,
                 },
             )
         else:
@@ -247,9 +256,9 @@ def run(config_path: str | None, slug: str) -> list[str]:
             {
                 "scan_id": scan_id,
                 "status": scan_status,
-                "files_seen": stats.files_seen,
+                "files_seen": files_seen,
                 "bytes_hashed": bytes_hashed,
-                "errors": stats.errors,
+                "errors": errors,
             },
         )
         conn.commit()
@@ -257,7 +266,7 @@ def run(config_path: str | None, slug: str) -> list[str]:
         if stats.halted:
             return [
                 f"HALTED '{slug}' (health): {stats.halt_reason}. "
-                f"{stats.files_seen} files seen before halt, {stats.errors} errors. "
+                f"{files_seen} files seen before halt, {errors} errors. "
                 f"Drive flagged suspect; re-attach with '--accept-risk' to override."
             ]
         verb = "Resumed scan of" if resuming else "Scanned"
@@ -265,8 +274,8 @@ def run(config_path: str | None, slug: str) -> list[str]:
             f", {stats.files_skipped} already-done skipped" if stats.files_skipped else ""
         )
         return [
-            f"{verb} '{slug}': {stats.files_seen} files seen, "
-            f"{bytes_hashed} bytes hashed, {stats.errors} errors{skipped}."
+            f"{verb} '{slug}': {files_seen} files seen, "
+            f"{bytes_hashed} bytes hashed, {errors} errors{skipped}."
         ]
     finally:
         conn.close()
