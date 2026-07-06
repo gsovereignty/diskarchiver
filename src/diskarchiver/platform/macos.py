@@ -13,6 +13,7 @@ import contextlib
 import json
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 from collections.abc import Iterator
@@ -31,6 +32,13 @@ from .base import (
 # diskutil timeout — identity is a fast local call.
 _DISKUTIL_TIMEOUT_S = 15
 _SMARTCTL_TIMEOUT_S = 15
+
+# A strictly-validated macOS block-device node: ``/dev/diskN`` optionally with an
+# ``sN`` slice suffix (e.g. ``/dev/disk4`` or ``/dev/disk4s1``). Anything that does
+# not match — a value not under ``/dev/``, a mount path, or a string carrying shell
+# metacharacters — is rejected before it is ever handed to ``smartctl`` (T-10-01
+# injection guard). A rejected value resolves to ``None`` → ``unavailable``.
+_DEV_NODE_RE = re.compile(r"\A/dev/disk\d+(s\d+)*\Z")
 
 # Ordered SMART device-type probe for USB bridges (B4/Q-23). ``auto`` uses the
 # drivedb; the remainder are the common SAT/USB passthrough transports tried in
@@ -102,6 +110,49 @@ class MacOSPlatform(Platform):
         )
         return parse_diskutil_plist(out.stdout)
 
+    def resolve_device_node(self, mount: str) -> str | None:
+        """Resolve a ``/Volumes/...`` mount to its backing whole-disk ``/dev`` node (FR-D5).
+
+        ``smartctl -d <type> <device>`` requires a block-device node, not a mount
+        path; this READS the node from ``diskutil info -plist <mount>`` (a READ-ONLY
+        verb — NEVER ``mount``/``unmount``/``erase``/``repair``, so NFR-1/G5 hold),
+        prefers the whole-disk ``ParentWholeDisk`` (e.g. ``disk4`` → ``/dev/disk4``)
+        so SMART probes the physical device, and falls back to the slice-level
+        ``DeviceNode`` (e.g. ``/dev/disk4s1``).
+
+        The result is VALIDATED against a strict ``/dev/disk<N>[s<N>]`` pattern
+        before it is returned (T-10-01 injection guard): a value not under ``/dev/``
+        or carrying shell metacharacters is rejected. Returns ``None`` on any
+        failure — an unresolvable node, a missing key, a timeout, or a malformed
+        plist — and NEVER raises. ``query_smart(None)`` is then ``unavailable``
+        (fail-safe, never healthy — D-11/G-13).
+        """
+        try:
+            out = subprocess.run(
+                ["diskutil", "info", "-plist", mount],
+                capture_output=True,
+                timeout=_DISKUTIL_TIMEOUT_S,
+                check=True,
+            )
+            info = plistlib.loads(out.stdout)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return None
+        if not isinstance(info, dict):
+            return None
+
+        parent = info.get("ParentWholeDisk")
+        node: str | None = None
+        if isinstance(parent, str) and parent:
+            node = parent if parent.startswith("/dev/") else f"/dev/{parent}"
+        else:
+            device_node = info.get("DeviceNode")
+            if isinstance(device_node, str) and device_node:
+                node = device_node
+
+        if node is None or _DEV_NODE_RE.match(node) is None:
+            return None
+        return node
+
     def mount_source_readonly(self, vol: str) -> ReadOnlyResult:
         # Best-effort: attempt a read-only remount, but NEVER block scan on
         # failure (R-OQ3). The code-level no-write guarantee is PRIMARY (NFR-1);
@@ -121,6 +172,11 @@ class MacOSPlatform(Platform):
         return ReadOnlyResult(mechanism="none", scope="advisory", enforced_by="code-only")
 
     def query_smart(self, device: str) -> SmartResult:
+        # Fail-safe: a falsy/None device (an unresolvable node) is 'unavailable',
+        # NEVER healthy (D-11/G-13). This short-circuits before the probe loop so a
+        # None never reaches smartctl's argv.
+        if not device:
+            return SmartResult(status=SMART_UNAVAILABLE, device_type=None)
         # If smartctl is not installed, this is 'unavailable' — NEVER healthy
         # (D-11/G-13). The read-error/latency monitor is the primary signal.
         if shutil.which("smartctl") is None:

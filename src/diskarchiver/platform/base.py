@@ -89,6 +89,26 @@ class Platform(ABC):
         """
         return contextlib.nullcontext()
 
+    def resolve_device_node(self, mount: str) -> str | None:
+        """Resolve a mount point to the backing block-device node for SMART probing (FR-D5).
+
+        ``query_smart`` needs a real block-device node (e.g. ``/dev/disk4``), NOT a
+        ``/Volumes/...`` mount path: ``smartctl -d <type> <device>`` cannot probe a
+        mount path, so passing one makes every probe fail and the tri-state collapse
+        to ``unavailable`` — the FR-D5 prefail gate can then never observe a real
+        prefail on the primary platform.
+
+        The DEFAULT implementation returns ``mount`` unchanged (graceful degrade):
+        a platform without device-node resolution passes the value straight through,
+        exactly preserving today's behavior, so skeletal Linux/Windows adapters keep
+        importing with no override required. macOS overrides this to resolve the
+        backing whole-disk node via a READ-ONLY ``diskutil info`` call (NFR-1/G5).
+
+        Returns ``None`` when a node cannot be resolved; ``query_smart`` treats a
+        falsy device as ``unavailable`` (fail-safe, never healthy — D-11/G-13).
+        """
+        return mount
+
 
 def get_platform() -> Platform:
     """Return the Platform adapter for the current OS (factory, DD-11)."""
