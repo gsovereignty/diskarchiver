@@ -213,7 +213,7 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 - [x] **NFR-2** [M] (M0): Resumability everywhere — any command killed at any point resumes without
   data loss or duplicate work (kill -9 chaos tests).
 
-- [ ] **NFR-3** [M] (M0): Throughput — hash+ingest sustains each drive's sequential read speed
+- [x] **NFR-3** [M] (M0): Throughput — hash+ingest sustains each drive's sequential read speed
   (≥250 MB/s USB3 SSD); catalog inserts batched (≥5k rows/s aggregate).
 
 - [ ] **NFR-4** [M] (M1): Scale — catalog performant at 10 M file rows / 4 M objects; indexed hash
