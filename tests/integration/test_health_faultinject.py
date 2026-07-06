@@ -198,6 +198,7 @@ def test_smart_prefail_gates_scan_until_accept_risk(
         volume_identity=fake_platform.volume_identity,
         mount_source_readonly=fake_platform.mount_source_readonly,
         read_birthtime=fake_platform.read_birthtime,
+        resolve_device_node=fake_platform.resolve_device_node,
         query_smart=lambda device: types.SimpleNamespace(
             status=health.SMART_PREFAIL, device_type="sat"
         ),
