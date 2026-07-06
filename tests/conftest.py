@@ -9,6 +9,7 @@ breaks collection before the catalog module exists.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import types
 import unicodedata
@@ -99,6 +100,8 @@ def fake_platform():
         query_smart=_smart,
         mount_source_readonly=_readonly,
         read_birthtime=_birthtime,
+        # Sleep-inhibit is a no-op in tests (NFR-9 caffeinate is macOS-adapter only).
+        inhibit_sleep=lambda: contextlib.nullcontext(),
     )
 
 

@@ -12,8 +12,16 @@ impossible, which is the groundwork for kill-9 resume (Plan 01-03+).
 Multi-drive concurrency correctness comes entirely from the single writer. An
 optional per-drive :class:`~diskarchiver.scan.health.HealthMonitor` (Plan 01-04)
 consumes each read's latency/errno and halts ONLY this drive's pipeline on a
-fault (D-12); resume skip-already-hashed and signal handling are later plans. No
-source path is ever opened for writing anywhere here (NFR-1).
+fault (D-12). No source path is ever opened for writing anywhere here (NFR-1).
+
+Resume is catalog-as-checkpoint (D-13/D-14/R-OQ1): the committed batch IS the
+checkpoint (no separate journal). On a resumed generation the caller passes the
+set of already-finished paths (``hash IS NOT NULL OR error IS NOT NULL`` for the
+current ``scan_id``) as ``skip_paths``; those entries are re-walked in the same
+deterministic byte-lex order but never re-hashed, so a ``kill -9`` costs at most
+one uncommitted batch of rework (Pitfall 2). A file row is written only after the
+full hash+size complete, and ``ON CONFLICT(drive_id, path) DO UPDATE`` makes
+duplicate rows structurally impossible.
 """
 
 from __future__ import annotations
@@ -21,8 +29,12 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import sys
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
+
+import click
 
 from . import hasher, signals, walk
 
@@ -67,6 +79,7 @@ class ScanStats:
     """Rolling counters for one drive's scan generation."""
 
     files_seen: int = 0
+    files_skipped: int = 0  # already-finished paths skipped on a resumed generation
     bytes_hashed: int = 0
     errors: int = 0
     halted: bool = False  # True if the health monitor halted THIS drive (FR-D5/D-12)
@@ -86,6 +99,10 @@ def scan_drive(
     sniff_signals: bool = True,
     exif_batch=None,
     exif_executable: str | None = None,
+    skip_paths: frozenset[str] | set[str] | None = None,
+    progress: bool = False,
+    drive_label: str = "",
+    progress_interval_s: float = 5.0,
 ) -> ScanStats:
     """Walk ``root`` read-only, hash regular files, and submit rows via ``writer``.
 
@@ -96,6 +113,12 @@ def scan_drive(
     :func:`hasher.hash_file`) is injectable so a synthetic reader can drive
     fault-injection tests.
 
+    ``skip_paths`` carries the already-finished paths of a *resumed* generation
+    (D-14/R-OQ1): a regular file whose NFC path is in the set is re-walked (order
+    stays deterministic) but never re-hashed — the catalog row it already produced
+    is left untouched. A ``None``/empty set means a fresh generation that hashes
+    everything (genuine re-verification — no silent no-op, D-14).
+
     When ``sniff_signals`` is set (the default), each regular file's leading
     buffer is sniffed for MIME + text-encoding (``puremagic``, no re-open) and a
     coarse ``kind`` is derived; images/video additionally get selective EXIF via
@@ -103,82 +126,125 @@ def scan_drive(
     ``mime`` / ``kind`` / ``exif`` columns so classification never re-reads the
     source (FR-S5). ``exif_batch`` may be injected (else one is created lazily on
     the first media file and closed at the end); ``exif_executable`` overrides the
-    exiftool path. Returns the :class:`ScanStats` for the caller.
+    exiftool path.
+
+    ``progress`` turns on per-drive reporting (D-06): a ``click.progressbar`` when
+    stdout is a TTY, else periodic per-drive summary lines every
+    ``progress_interval_s`` seconds (files/bytes/errors/throughput) so an
+    unattended/redirected run still shows liveness. Returns the :class:`ScanStats`.
     """
     _hash = hash_fn if hash_fn is not None else hasher.hash_file
     stats = ScanStats()
-    _exif = exif_batch
-    _own_exif = False
-    _exif_attempted = False
-    try:
-        for entry in walk.walk(root, platform):
-            stats.files_seen += 1
-            digest: bytes | None = None
-            error: str | None = None
-            mime: str | None = None
-            kind: str | None = None
-            exif_json: str | None = None
-            flags = entry.flags
-            if entry.is_regular:
-                t0 = time.perf_counter()
-                errno: int | None = None
-                try:
-                    digest = _hash(entry.abs_path, entry.size, cutoff_bytes)
-                    stats.bytes_hashed += entry.size
-                except OSError as exc:  # FR-S4: record, never abort on isolated error.
-                    error = f"errno={exc.errno}: {exc.strerror}"
-                    errno = exc.errno
-                    stats.errors += 1
-                latency_s = time.perf_counter() - t0
-                if health_monitor is not None:
-                    health_monitor.observe(latency_s, errno)
+    skip = skip_paths or frozenset()
+    started = time.monotonic()
+    # Lazily-owned exiftool process shared across all media on this drive.
+    exif_state = {"batch": exif_batch, "own": False, "attempted": False}
 
-                if sniff_signals and error is None:
-                    header = _read_header(entry.abs_path)
-                    mime = signals.sniff_mime(header)
-                    kind = signals.derive_kind(mime, header)
-                    if kind == "archive":
-                        flags |= walk.FLAG_CONTAINER  # container = ingested whole (OR-3)
-                    if kind == "text":
-                        enc = signals.sniff_text_encoding(header)
-                        if enc:
-                            # Persist the encoding signal in the exif JSON grab-bag
-                            # (no dedicated column in the M0 schema, R-OQ2).
-                            exif_json = json.dumps({"encoding": enc})
-                    elif kind in ("image", "video"):
-                        if _exif is None and not _exif_attempted:
-                            _exif = signals.ExifBatch(exif_executable).open()
-                            _own_exif = True
-                            _exif_attempted = True
-                        if _exif is not None:
-                            data = _exif.extract(entry.abs_path)
-                            if data:
-                                exif_json = json.dumps(data)
-            row = (
-                drive_id,
-                scan_id,
-                scan_id,
-                entry.path,
-                entry.path_raw,
-                entry.size,
-                entry.mtime,
-                entry.birthtime,
-                digest,
-                mime,
-                kind,
-                exif_json,
-                flags,
-                error,
-            )
-            writer.submit(FILE_UPSERT_SQL, [row])
-            # A health fault halts ONLY this drive's pipeline (D-12); flush the row
-            # already submitted, then stop the walk and let the caller flag suspect.
-            if health_monitor is not None and health_monitor.should_halt():
-                stats.halted = True
-                stats.halt_reason = health_monitor.trip_reason
-                break
+    def _handle(entry: walk.WalkEntry) -> bool:
+        """Process one entry; return True to STOP the walk (health halt)."""
+        stats.files_seen += 1
+        # Resume fast-path: an already-finished path is never re-hashed (D-14).
+        if entry.is_regular and entry.path in skip:
+            stats.files_skipped += 1
+            return False
+
+        digest: bytes | None = None
+        error: str | None = None
+        mime: str | None = None
+        kind: str | None = None
+        exif_json: str | None = None
+        flags = entry.flags
+        if entry.is_regular:
+            t0 = time.perf_counter()
+            errno: int | None = None
+            try:
+                digest = _hash(entry.abs_path, entry.size, cutoff_bytes)
+                stats.bytes_hashed += entry.size
+            except OSError as exc:  # FR-S4: record, never abort on isolated error.
+                # Record path (via the row), errno, and message; the row is still
+                # written (hash NULL) so the error is durable and auditable.
+                error = f"errno={exc.errno}: {exc.strerror}"
+                errno = exc.errno
+                stats.errors += 1
+            latency_s = time.perf_counter() - t0
+            if health_monitor is not None:
+                health_monitor.observe(latency_s, errno)
+
+            if sniff_signals and error is None:
+                header = _read_header(entry.abs_path)
+                mime = signals.sniff_mime(header)
+                kind = signals.derive_kind(mime, header)
+                if kind == "archive":
+                    flags |= walk.FLAG_CONTAINER  # container = ingested whole (OR-3)
+                if kind == "text":
+                    enc = signals.sniff_text_encoding(header)
+                    if enc:
+                        # Persist the encoding signal in the exif JSON grab-bag
+                        # (no dedicated column in the M0 schema, R-OQ2).
+                        exif_json = json.dumps({"encoding": enc})
+                elif kind in ("image", "video"):
+                    if exif_state["batch"] is None and not exif_state["attempted"]:
+                        exif_state["batch"] = signals.ExifBatch(exif_executable).open()
+                        exif_state["own"] = True
+                        exif_state["attempted"] = True
+                    if exif_state["batch"] is not None:
+                        data = exif_state["batch"].extract(entry.abs_path)
+                        if data:
+                            exif_json = json.dumps(data)
+        row = (
+            drive_id,
+            scan_id,
+            scan_id,
+            entry.path,
+            entry.path_raw,
+            entry.size,
+            entry.mtime,
+            entry.birthtime,
+            digest,
+            mime,
+            kind,
+            exif_json,
+            flags,
+            error,
+        )
+        writer.submit(FILE_UPSERT_SQL, [row])
+        # A health fault halts ONLY this drive's pipeline (D-12); the row just
+        # submitted flushes, then the walk stops and the caller flags suspect.
+        if health_monitor is not None and health_monitor.should_halt():
+            stats.halted = True
+            stats.halt_reason = health_monitor.trip_reason
+            return True
+        return False
+
+    def _emit_summary() -> None:
+        elapsed = max(time.monotonic() - started, 1e-9)
+        mib_s = stats.bytes_hashed / elapsed / (1024 * 1024)
+        label = f"[{drive_label}] " if drive_label else ""
+        click.echo(
+            f"{label}{stats.files_seen} files, {stats.bytes_hashed} bytes "
+            f"({mib_s:.1f} MiB/s), {stats.errors} errors, "
+            f"{stats.files_skipped} resumed-skipped"
+        )
+
+    source: Iterable[walk.WalkEntry] = walk.walk(root, platform)
+    try:
+        if progress and sys.stdout.isatty():
+            label = f"scan {drive_label}".strip()
+            with click.progressbar(source, label=label, show_pos=True) as bar:
+                for entry in bar:
+                    if _handle(entry):
+                        break
+        else:
+            last_report = time.monotonic()
+            for entry in source:
+                stop = _handle(entry)
+                if progress and (time.monotonic() - last_report) >= progress_interval_s:
+                    _emit_summary()
+                    last_report = time.monotonic()
+                if stop:
+                    break
     finally:
-        if _own_exif and _exif is not None:
+        if exif_state["own"] and exif_state["batch"] is not None:
             with contextlib.suppress(Exception):
-                _exif.close()
+                exif_state["batch"].close()
     return stats

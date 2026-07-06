@@ -8,6 +8,7 @@ drop-in (full parity is M6/NFR-12).
 
 from __future__ import annotations
 
+import contextlib
 import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -77,6 +78,16 @@ class Platform(ABC):
     @abstractmethod
     def read_birthtime(self, path: str) -> str | None:
         """Return the file's creation time as ISO-8601 UTC, or None if unavailable."""
+
+    def inhibit_sleep(self) -> contextlib.AbstractContextManager[None]:
+        """Return a context manager that inhibits system sleep for a long scan (NFR-9).
+
+        A weeks-long campaign must not be stalled by the workstation sleeping
+        mid-scan (R-OQ4/NFR-9). The default is a no-op context manager — a platform
+        without a sleep-inhibit mechanism simply does not prevent sleep (graceful
+        degradation, never a scan blocker). macOS overrides this with ``caffeinate``.
+        """
+        return contextlib.nullcontext()
 
 
 def get_platform() -> Platform:

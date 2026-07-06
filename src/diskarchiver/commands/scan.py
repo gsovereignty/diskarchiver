@@ -13,6 +13,7 @@ the single-writer discipline is preserved.
 
 from __future__ import annotations
 
+import contextlib
 import json
 
 import click
@@ -76,12 +77,38 @@ def run(config_path: str | None, slug: str) -> list[str]:
             media_kind, cfg.health_profiles, accept_risk=accept_risk
         )
 
-        started = events.utc_now()
-        scan_id = conn.execute(
-            "INSERT INTO scans (drive_id, started_at, status, tool_version) VALUES (?,?,?,?)",
-            (drive_id, started, "running", __version__),
-        ).lastrowid
-        conn.commit()
+        # D-14 catalog-as-checkpoint resume: if an incomplete generation exists for
+        # this drive (a prior scan killed/interrupted, left 'running'/'interrupted'),
+        # CONTINUE it and skip the paths it already finished; otherwise open a NEW
+        # generation and re-hash fully (genuine re-verification — never a silent
+        # no-op, and there is no --rescan flag, D-14/R-OQ1).
+        incomplete = conn.execute(
+            "SELECT id FROM scans WHERE drive_id=? AND status IN ('running','interrupted') "
+            "ORDER BY id DESC LIMIT 1",
+            (drive_id,),
+        ).fetchone()
+        if incomplete is not None:
+            scan_id = incomplete[0]
+            resuming = True
+            # The committed batch is the checkpoint: a path with a hash OR a recorded
+            # error is finished for this generation and must not be re-read (R-OQ1).
+            done = conn.execute(
+                "SELECT path FROM files WHERE drive_id=? AND scan_id=? "
+                "AND (hash IS NOT NULL OR error IS NOT NULL)",
+                (drive_id, scan_id),
+            ).fetchall()
+            skip_paths = frozenset(r[0] for r in done)
+            conn.execute("UPDATE scans SET status='running' WHERE id=?", (scan_id,))
+            conn.commit()
+        else:
+            started = events.utc_now()
+            scan_id = conn.execute(
+                "INSERT INTO scans (drive_id, started_at, status, tool_version) VALUES (?,?,?,?)",
+                (drive_id, started, "running", __version__),
+            ).lastrowid
+            resuming = False
+            skip_paths = frozenset()
+            conn.commit()
 
         cutoff = int(
             cfg.pipeline.get(
@@ -93,19 +120,27 @@ def run(config_path: str | None, slug: str) -> list[str]:
             batch_rows=int(cfg.pipeline.get("batch_rows", 500)),
             batch_seconds=float(cfg.pipeline.get("batch_seconds", 5.0)),
         )
-        writer.start()
-        try:
-            stats = pipeline.scan_drive(
-                writer,
-                drive_id=drive_id,
-                scan_id=scan_id,
-                root=mount_point,
-                platform=platform,
-                cutoff_bytes=cutoff,
-                health_monitor=monitor,
-            )
-        finally:
-            writer.close()
+        # Inhibit system sleep for the (potentially weeks-long) scan (R-OQ4/NFR-9);
+        # degrades to a no-op on any platform (or duck-typed adapter) without it.
+        _inhibit = getattr(platform, "inhibit_sleep", None)
+        sleep_guard = _inhibit() if _inhibit is not None else contextlib.nullcontext()
+        with sleep_guard:
+            writer.start()
+            try:
+                stats = pipeline.scan_drive(
+                    writer,
+                    drive_id=drive_id,
+                    scan_id=scan_id,
+                    root=mount_point,
+                    platform=platform,
+                    cutoff_bytes=cutoff,
+                    health_monitor=monitor,
+                    skip_paths=skip_paths,
+                    progress=True,
+                    drive_label=slug,
+                )
+            finally:
+                writer.close()
 
         finished = events.utc_now()
         scan_status = "halted-health" if stats.halted else "complete"
@@ -158,9 +193,13 @@ def run(config_path: str | None, slug: str) -> list[str]:
                 f"{stats.files_seen} files seen before halt, {stats.errors} errors. "
                 f"Drive flagged suspect; re-attach with '--accept-risk' to override."
             ]
+        verb = "Resumed scan of" if resuming else "Scanned"
+        skipped = (
+            f", {stats.files_skipped} already-done skipped" if stats.files_skipped else ""
+        )
         return [
-            f"Scanned '{slug}': {stats.files_seen} files seen, "
-            f"{stats.bytes_hashed} bytes hashed, {stats.errors} errors."
+            f"{verb} '{slug}': {stats.files_seen} files seen, "
+            f"{stats.bytes_hashed} bytes hashed, {stats.errors} errors{skipped}."
         ]
     finally:
         conn.close()

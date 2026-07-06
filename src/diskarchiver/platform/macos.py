@@ -9,11 +9,13 @@ cleanly when smartctl is absent, D-11), and birthtime via ``st_birthtime``
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import plistlib
 import shutil
 import subprocess
+from collections.abc import Iterator
 from datetime import UTC, datetime
 
 from .base import (
@@ -154,3 +156,30 @@ class MacOSPlatform(Platform):
         if birthtime is None:
             return None
         return datetime.fromtimestamp(birthtime, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    @contextlib.contextmanager
+    def inhibit_sleep(self) -> Iterator[None]:
+        """Hold a ``caffeinate -dims`` assertion for the duration of the scan (R-OQ4).
+
+        A weeks-long scan must run unattended without the machine idle-sleeping
+        (NFR-9). ``caffeinate -dims`` prevents display/idle/system/disk sleep;
+        ``-w <pid>`` ties the assertion to *this* process, so even a ``kill -9``
+        of the scan lets ``caffeinate`` exit on its own (no orphaned wake-lock).
+        If ``caffeinate`` is absent or fails to start we degrade to no inhibition
+        — sleep prevention is best-effort and NEVER blocks a scan (completion
+        notification is deferred, R-OQ4).
+        """
+        proc: subprocess.Popen | None = None
+        if shutil.which("caffeinate") is not None:
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                proc = subprocess.Popen(
+                    ["caffeinate", "-dims", "-w", str(os.getpid())],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+        try:
+            yield
+        finally:
+            if proc is not None and proc.poll() is None:
+                with contextlib.suppress(OSError):
+                    proc.terminate()
