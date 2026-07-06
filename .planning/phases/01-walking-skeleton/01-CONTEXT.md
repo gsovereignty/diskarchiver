@@ -175,7 +175,42 @@ archive materialization (Phase 4). M0 scanning is workstation-local; no destinat
 None of the above were scope creep during discussion — discussion stayed within M0.
 </deferred>
 
+<plan_phase_resolutions>
+## Plan-Phase Open-Question Resolutions (2026-07-06)
+
+Resolved during `/gsd-plan-phase 1` after `01-RESEARCH.md` surfaced four open questions. These are
+binding on the planner and downstream phases.
+
+- **R-OQ1 — Catalog uniqueness (reconciles LOCKED D-13 with SPEC §10):** The catalog uses SPEC §10's
+  `UNIQUE(drive_id, path)` — **one latest-observation row per path**, superseded rows go to
+  `files_history` per §10. D-13's *intent* is honored (idempotent upsert via
+  `ON CONFLICT(drive_id, path) DO UPDATE`, catalog-as-checkpoint, no cursor artifact, structurally
+  impossible duplicate rows). Generation is carried by `scan_id`/generation on the `scans` row
+  (NOT part of the uniqueness key). Resume skips paths whose row has `scan_id = current AND
+  hash IS NOT NULL` (or a recorded error); a fresh re-scan (D-14) opens a new `scans` row and
+  re-hashes. **D-13's literal `UNIQUE(drive_id, relpath, scan_gen)` is superseded** — no
+  multiple-generation rows, no §10.4 migration, `v_unaccounted`/dedup remain §10-shaped.
+- **R-OQ2 — `files` columns:** Create the **full SPEC §10 `files` column set now**, with M1+-only
+  columns (`tree_instance_id`, `companion_group`, `bundle_root`, etc.) present but NULL in M0, so
+  Phase 2 *extends* rather than *migrates*. Keep `idx_files_hash(hash, drive_id, size)` from day one.
+  Defer the M1+ tables (`files_history` may be created empty, `tree_instances`, `objects`,
+  `classifications`, `plans`, `plan_items`, `exclusions`) and M1+ views.
+- **R-OQ3 — RO-mount failure:** Attempt `diskutil mount readOnly` best-effort; on failure or an
+  already-rw auto-mount, **warn in preflight and proceed** (record `enforced_by='code-only'` on the
+  attach event). NFR-1 is guaranteed by the code-level no-write-syscall audit regardless — do NOT
+  block `scan` on RO-mount failure.
+- **R-OQ4 — NFR-9 sleep-inhibit (pulled INTO M0):** Wrap `scan` in `caffeinate -dims` via the platform
+  adapter (de-risks the weeks-long unattended campaign, A5). The **completion-notification** half of
+  NFR-9 stays deferred.
+
+**Environment action (from RESEARCH Environment Availability):** `smartctl` is NOT installed —
+`brew install smartmontools` is required before the FR-D5 SMART-at-attach path (and its fault-injection
+test) can be exercised. The read-error/latency monitor (primary health signal) does not depend on it,
+so the phase is not blocked. Python 3.13 comes from `uv` (system is 3.11.6).
+</plan_phase_resolutions>
+
 ---
 
 *Phase: 1-Walking Skeleton (M0)*
 *Context gathered: 2026-07-06*
+*Open questions resolved: 2026-07-06 via /gsd-plan-phase*
