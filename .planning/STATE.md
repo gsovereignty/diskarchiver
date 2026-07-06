@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Phase 1 context gathered
-last_updated: "2026-07-06T09:12:47.000Z"
-last_activity: 2026-07-06 -- Phase 01 planning complete
+stopped_at: Completed 01-01-PLAN.md
+last_updated: "2026-07-06T00:00:00.000Z"
+last_activity: 2026-07-06 -- Completed Plan 01-01 (walking-skeleton foundation)
 progress:
   total_phases: 7
   completed_phases: 0
   total_plans: 7
-  completed_plans: 0
-  percent: 0
+  completed_plans: 1
+  percent: 14
 ---
 
 # Project State
@@ -21,30 +21,30 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-06)
 
 **Core value:** Completeness with proof (G1) — no source drive retired without a machine-checkable proof that every file is hash-verified in the archive or covered by a reviewed exclusion.
-**Current focus:** Phase 1 — Walking Skeleton (M0)
+**Current focus:** Phase 01 — walking-skeleton
 
 ## Current Position
 
-Phase: 1 of 7 (Walking Skeleton — M0)
-Plan: 0 of TBD in current phase
-Status: Ready to execute
-Last activity: 2026-07-06 -- Phase 01 planning complete
+Phase: 01 (walking-skeleton) — EXECUTING
+Plan: 2 of 7 (next: 01-02 — thin scan pipeline + wired commands → e2e GREEN)
+Status: Executing Phase 01 (Plan 01-01 complete)
+Last activity: 2026-07-06 -- Completed Plan 01-01 (walking-skeleton foundation)
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [█░░░░░░░░░] 14%
 
 ## Performance Metrics
 
 **Velocity:**
 
-- Total plans completed: 0
-- Average duration: — min
-- Total execution time: 0.0 hours
+- Total plans completed: 1
+- Average duration: ~40 min
+- Total execution time: ~0.7 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| - | - | - | - |
+| 01 walking-skeleton | 1/7 | ~40 min | ~40 min |
 
 **Recent Trend:**
 
@@ -62,6 +62,8 @@ Recent decisions affecting current work:
 
 - Roadmap: Phases follow SPEC §15 milestone spine 1:1 (M0→M6); each phase is an end-to-end vertical MVP slice with its own gate.
 - Phase 1 (M0): SQLite catalog (DD-1), BLAKE3-256 (DD-4), copy-never-move / sources read-only (DD-5, NFR-1) are foundational and constrain all later work.
+- Plan 01-01: catalog uses UNIQUE(drive_id, path) (R-OQ1), full §10 files columns created now with M0-vs-M1 labels (R-OQ2); one dedicated writer thread (Pattern 1); db.connect uses check_same_thread=False so that single writer owns the write connection.
+- Plan 01-01: files.tree_instance_id FK to tree_instances omitted in M0 (parent table arrives Phase 2); hw_serial best-effort/NULL from diskutil (device serial via IOKit/smartctl deferred).
 
 ### Pending Todos
 
@@ -88,5 +90,5 @@ Items acknowledged and carried forward from previous milestone close:
 ## Session Continuity
 
 Last session: 2026-07-06
-Stopped at: Phase 1 context gathered
-Resume file: .planning/phases/01-walking-skeleton/01-CONTEXT.md
+Stopped at: Completed 01-01-PLAN.md (walking-skeleton foundation)
+Resume file: .planning/phases/01-walking-skeleton/01-02-PLAN.md
