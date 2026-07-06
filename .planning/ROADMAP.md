@@ -48,7 +48,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. Two real drives scan concurrently sustaining sequential read speed (≥250 MB/s USB3 SSD); a SMART fault at attach or a read-error storm halts reads and flags the device `suspect`, resumable only via explicit `--accept-risk` (FR-D5, NFR-3).
   5. `status` shows drives by lifecycle stage, byte counts, and health flags; every mutating operation is JSONL-logged and recorded in the catalog `events` table (FR-R1/R2).
 
-**Plans**: 10 plans (7 original + 3 gap-closure from verification)
+**Plans**: 11 plans (7 original + 3 gap-closure from verification + 1 review gap-closure)
 **Wave 1**
 
 - [x] 01-01-PLAN.md — Skeleton A: uv scaffold + CLI group (--config) + WAL SQLite catalog (single-writer, §10, binding + free-space columns) + Platform adapter (identity incl free space)
@@ -87,6 +87,12 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Gap-Closure Wave 2** *(01-09 shares commands/scan.py with 01-08 — blocked on 01-08)*
 
 - [x] 01-09-PLAN.md — Gap #2: fail-fast CatalogWriter (observable thread death, timeout-based submit, non-blocking close) + scan-command failure surfaced as ClickException with scans row left resumable — no silent row loss, no indefinite hang (NFR-2)
+
+#### Review Gap Closure *(01-REVIEW.md WR-02/WR-03 — developer elected to close before phase done)*
+
+**Review Gap-Closure Wave 1**
+
+- [ ] 01-11-PLAN.md — WR-02: scans.errors/files_seen derived from committed truth so a resumed generation's reported tally matches the files table (G1 proof); WR-03: an unreadable directory (scandir EACCES / dir-stat failure) recorded as a durable files.error row instead of silently vanishing, closing the file-vs-directory FR-S4 asymmetry (FR-S4, FR-S1, FR-R1, NFR-2)
 
 ### Phase 2: Disposition, Ingest & Dedup (M1)
 
