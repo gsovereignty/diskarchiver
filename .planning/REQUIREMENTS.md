@@ -20,10 +20,10 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 - [x] **FR-D2** [M] (M0): Assign each drive a permanent catalog ID + human slug and print a
   suggested physical label.
 
-- [ ] **FR-D3** [M] (M0): Mandatory manual human identification on every attach — tool proposes a
+- [x] **FR-D3** [M] (M0): Mandatory manual human identification on every attach — tool proposes a
   match, user confirms/corrects; never silently creates or resolves a drive record.
 
-- [ ] **FR-D3a** [M] (M0): `scan`/`ingest` refuse to run without a current user-confirmed
+- [x] **FR-D3a** [M] (M0): `scan`/`ingest` refuse to run without a current user-confirmed
   attachment binding; identity-signal contradictions block until resolved.
 
 - [ ] **FR-D5** [M] (M0): Drive-health monitoring — SMART at attach + read-error/latency monitor

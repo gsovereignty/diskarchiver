@@ -4,7 +4,7 @@ milestone: v1.0
 milestone_name: milestone
 status: executing
 stopped_at: Completed 01-01-PLAN.md (walking-skeleton foundation)
-last_updated: "2026-07-06T10:11:33.828Z"
+last_updated: "2026-07-06T10:22:26.585Z"
 last_activity: 2026-07-06
 progress:
   total_phases: 7
@@ -26,7 +26,7 @@ See: .planning/PROJECT.md (updated 2026-07-06)
 ## Current Position
 
 Phase: 01 (walking-skeleton) — EXECUTING
-Plan: 3 of 7 (next: 01-02 — thin scan pipeline + wired commands → e2e GREEN)
+Plan: 4 of 7 (next: 01-02 — thin scan pipeline + wired commands → e2e GREEN)
 Status: Ready to execute
 Last activity: 2026-07-06
 
@@ -53,6 +53,7 @@ Progress: [█░░░░░░░░░] 14%
 
 *Updated after each plan completion*
 | Phase 01 P01-02 | ~20min | 2 tasks | 13 files |
+| Phase 01 P01-03 | ~6min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -65,6 +66,8 @@ Recent decisions affecting current work:
 - Phase 1 (M0): SQLite catalog (DD-1), BLAKE3-256 (DD-4), copy-never-move / sources read-only (DD-5, NFR-1) are foundational and constrain all later work.
 - Plan 01-01: catalog uses UNIQUE(drive_id, path) (R-OQ1), full §10 files columns created now with M0-vs-M1 labels (R-OQ2); one dedicated writer thread (Pattern 1); db.connect uses check_same_thread=False so that single writer owns the write connection.
 - Plan 01-01: files.tree_instance_id FK to tree_instances omitted in M0 (parent table arrives Phase 2); hw_serial best-effort/NULL from diskutil (device serial via IOKit/smartctl deferred).
+- [Phase ?]: Plan 01-03: fs_signature is canonical 4-part fstype|label|hw_serial|capacity; register stores it so propose_match matches no-UUID media.
+- [Phase ?]: Plan 01-03: capacity contradiction uses 10% relative tolerance (absorbs GB-vs-GiB); UUID/fs_type mismatches exact; attach interactive unless --confirm; contradictions never overwrite the binding.
 
 ### Pending Todos
 
@@ -90,6 +93,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-07-06T10:11:18.901Z
+Last session: 2026-07-06T10:21:35.607Z
 Stopped at: Completed 01-01-PLAN.md (walking-skeleton foundation)
 Resume file: None
