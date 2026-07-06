@@ -159,7 +159,7 @@ def test_migration_refuses_catalog_newer_than_tool(tmp_path):
     conn = db.connect(str(catalog_path))
     conn.execute(f"PRAGMA user_version={migrations.SCHEMA_VERSION + 5}")
     conn.commit()
-    with pytest.raises(Exception):
+    with pytest.raises(migrations.CatalogTooNewError):
         migrations.apply(conn)
     conn.close()
 

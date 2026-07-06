@@ -1,0 +1,58 @@
+"""Forward-only schema migrations keyed on ``PRAGMA user_version`` (SPEC §10.4).
+
+The tool embeds an ordered, forward-only migration list. On open it applies any
+pending migrations; opening a catalog *newer* than the tool understands is a hard
+refusal (upgrade the tool, never downgrade the data).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+_SCHEMA_SQL = Path(__file__).with_name("schema.sql")
+
+# Ordered forward-only migrations. Each entry is (target_version, callable(conn)).
+# Migration 1 = the M0 baseline schema.
+
+
+def _migration_001_baseline(conn: sqlite3.Connection) -> None:
+    conn.executescript(_SCHEMA_SQL.read_text(encoding="utf-8"))
+
+
+_MIGRATIONS: list[tuple[int, object]] = [
+    (1, _migration_001_baseline),
+]
+
+#: The highest schema version this build of the tool understands.
+SCHEMA_VERSION = max(v for v, _ in _MIGRATIONS)
+
+
+class CatalogTooNewError(RuntimeError):
+    """Raised when the catalog's user_version exceeds what this tool supports."""
+
+
+def _user_version(conn: sqlite3.Connection) -> int:
+    (version,) = conn.execute("PRAGMA user_version").fetchone()
+    return int(version)
+
+
+def apply(conn: sqlite3.Connection) -> int:
+    """Apply pending migrations; return the resulting schema version.
+
+    Refuses (raises :class:`CatalogTooNewError`) if the catalog is newer than the
+    tool. Each migration runs in its own transaction and bumps ``user_version``.
+    """
+    current = _user_version(conn)
+    if current > SCHEMA_VERSION:
+        raise CatalogTooNewError(
+            f"catalog schema version {current} is newer than this tool "
+            f"(supports {SCHEMA_VERSION}); upgrade diskarchiver."
+        )
+    for target, migrate in _MIGRATIONS:
+        if current < target:
+            migrate(conn)  # type: ignore[operator]
+            conn.execute(f"PRAGMA user_version={target}")
+            conn.commit()
+            current = target
+    return current
