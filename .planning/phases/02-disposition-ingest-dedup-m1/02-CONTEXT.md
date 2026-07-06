@@ -136,6 +136,15 @@ lossless Time Machine *materialization* fold is M3.
   `snapshot` command;** no nightly timer. Meets the roadmap "≤1 day re-scan cost" gate and gives
   control on long single-drive runs.
 
+### Config & rule packs (resolved during planning, 2026-07-07)
+- **D2-22: Rule packs are TOML, loaded via the existing `tomllib` path.** OQ-1 (surfaced by
+  research + pattern-mapping): `config.py` is tomllib-only and nothing in `src/` loads YAML, so the
+  SPEC-named `config/*.yaml` seeds have no loader. Decision: **convert `config/junk.yaml` +
+  `config/bundles.yaml` to `.toml`, and author `config/sensitive.toml`** (D2-09) in TOML. Zero new
+  dependencies — honors the locked §7.2 stack AND the NFR-8 "single-TOML config" goal. Rule packs
+  stay user-editable and catalog-versioned exactly as SPEC FR-S6/S7/C2 require; only the on-disk
+  format changes from the SPEC's illustrative `.yaml` filenames. No `PyYAML` dependency is added.
+
 ### Claude's Discretion
 - **Sensitive content-sniff bound (D2-07):** exact type gate (text/`.json`/`.txt`/`.env`/`.pem`/
   small binaries) + size ceiling — a tunable config parameter; keep it tight enough to bound read
