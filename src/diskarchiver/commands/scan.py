@@ -141,20 +141,42 @@ def run(config_path: str | None, slug: str) -> list[str]:
         with sleep_guard:
             writer.start()
             try:
-                stats = pipeline.scan_drive(
-                    writer,
-                    drive_id=drive_id,
-                    scan_id=scan_id,
-                    root=mount_point,
-                    platform=platform,
-                    cutoff_bytes=cutoff,
-                    health_monitor=monitor,
-                    skip_paths=skip_paths,
-                    progress=True,
-                    drive_label=slug,
-                )
-            finally:
-                writer.close()
+                # Inner finally closes the writer (joins its thread) BEFORE the
+                # outer handler touches conn, preserving single-writer discipline.
+                try:
+                    stats = pipeline.scan_drive(
+                        writer,
+                        drive_id=drive_id,
+                        scan_id=scan_id,
+                        root=mount_point,
+                        platform=platform,
+                        cutoff_bytes=cutoff,
+                        health_monitor=monitor,
+                        skip_paths=skip_paths,
+                        progress=True,
+                        drive_label=slug,
+                    )
+                finally:
+                    writer.close()
+            except Exception as exc:
+                # Defense-in-depth (NFR-2, T-08-04): Task 1 already turns per-file
+                # read errors into durable rows, so the pipeline should not raise —
+                # but if any exception still escapes, the scans row must be left in a
+                # RESUMABLE state, never stranded 'running' forever (which would make
+                # an interrupted scan indistinguishable and un-continuable). Mark it
+                # 'interrupted' with finished_at and surface the reason. (Translating
+                # writer-death into a specific prompt failure is Plan 01-09's concern;
+                # here we only guarantee the generation stays resumable.)
+                with contextlib.suppress(Exception):
+                    conn.execute(
+                        "UPDATE scans SET status='interrupted', finished_at=? WHERE id=?",
+                        (events.utc_now(), scan_id),
+                    )
+                    conn.commit()
+                raise click.ClickException(
+                    f"scan of '{slug}' was interrupted by an unexpected error "
+                    f"({exc}); the generation is left resumable — re-run 'scan {slug}'."
+                ) from exc
 
         finished = events.utc_now()
         scan_status = "halted-health" if stats.halted else "complete"
