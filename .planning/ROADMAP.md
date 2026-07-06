@@ -92,7 +92,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Review Gap-Closure Wave 1**
 
-- [ ] 01-11-PLAN.md — WR-02: scans.errors/files_seen derived from committed truth so a resumed generation's reported tally matches the files table (G1 proof); WR-03: an unreadable directory (scandir EACCES / dir-stat failure) recorded as a durable files.error row instead of silently vanishing, closing the file-vs-directory FR-S4 asymmetry (FR-S4, FR-S1, FR-R1, NFR-2)
+- [x] 01-11-PLAN.md — WR-02: scans.errors/files_seen derived from committed truth so a resumed generation's reported tally matches the files table (G1 proof); WR-03: an unreadable directory (scandir EACCES / dir-stat failure) recorded as a durable files.error row instead of silently vanishing, closing the file-vs-directory FR-S4 asymmetry (FR-S4, FR-S1, FR-R1, NFR-2)
 
 ### Phase 2: Disposition, Ingest & Dedup (M1)
 
@@ -197,7 +197,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Walking Skeleton (M0) | 10/10 | Complete   | 2026-07-06 |
+| 1. Walking Skeleton (M0) | 11/11 | Complete   | 2026-07-06 |
 | 2. Disposition, Ingest & Dedup (M1) | 0/TBD | Not started | - |
 | 3. Classification (M2) | 0/TBD | Not started | - |
 | 4. Archive (M3) | 0/TBD | Not started | - |
