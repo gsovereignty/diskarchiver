@@ -513,9 +513,17 @@ def query_smart(dev: str, timeout=15) -> dict:
 | A4 | B1/Q-6 pipeline defaults (128 MiB buffer, 500/5 s batch, 8 MiB cutoff, 4 flash readers) hit NFR-3 (≥250 MB/s) on the real workstation | Pipeline | Benchmarking deliverable; the 8 MiB cutoff is likely conservative (real crossover ~256 KiB–1 MiB) and flash-reader count may be 2 not 4. Retuning expected. |
 | A5 | `exiftool` at `/usr/local/bin` (Intel Homebrew path) works under the Apple-Silicon Python; smartmontools installs cleanly via `brew` | Environment | exiftool present already; smartctl absent (see below). Both are `doctor`-checked. |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **OQ-1 (MUST resolve before coding the catalog): `scan_gen` uniqueness (D-13) vs `UNIQUE(drive_id, path)` (SPEC §10).**
+> **All four open questions were resolved during `/gsd-plan-phase 1` (2026-07-06).** The binding
+> resolutions live in `01-CONTEXT.md` `<plan_phase_resolutions>` as R-OQ1..R-OQ4 and are threaded
+> through every PLAN.md. Summary: **OQ-1 → R-OQ1** (reconcile on SPEC §10 `UNIQUE(drive_id, path)`;
+> D-13's literal `scan_gen` key superseded; generation via `scan_id`). **OQ-2 → R-OQ2** (full §10
+> `files` columns now, M1+ columns NULL). **OQ-3 → R-OQ3** (RO-mount best-effort, warn-and-proceed).
+> **OQ-4 → R-OQ4** (NFR-9 `caffeinate -dims` pulled into M0; completion-notify deferred). The original
+> question text is retained below for provenance.
+
+1. **OQ-1 (RESOLVED → R-OQ1): `scan_gen` uniqueness (D-13) vs `UNIQUE(drive_id, path)` (SPEC §10).**
    - **What we know:** CONTEXT D-13 (locked) says add a `scan_gen` discriminator and
      `UNIQUE(drive_id, relpath, scan_gen)` with `INSERT … ON CONFLICT DO UPDATE`. SPEC §10's
      normative `files` table uses `UNIQUE(drive_id, path)` (one row = latest observation) with
