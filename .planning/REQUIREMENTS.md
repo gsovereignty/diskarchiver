@@ -222,5 +222,102 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 
 ## Traceability
 
-*(Phase → requirement mapping filled in by the roadmapper. SPEC §16 holds the requirement →
-verification-method matrix.)*
+Phase → requirement mapping (populated by the roadmapper from SPEC §15 milestone tags; one phase
+per milestone). SPEC §16 holds the requirement → verification-method matrix. All v1 **Must** and
+**Should** requirements are mapped to exactly one phase — **100% coverage, no orphans**.
+Could-priority items are listed against their milestone's phase as optional/stretch (non-blocking).
+
+| Requirement | Pri | Milestone | Phase | Status |
+|-------------|-----|-----------|-------|--------|
+| FR-D1 | M | M0 | Phase 1 | Pending |
+| FR-D2 | M | M0 | Phase 1 | Pending |
+| FR-D3 | M | M0 | Phase 1 | Pending |
+| FR-D3a | M | M0 | Phase 1 | Pending |
+| FR-D5 | M | M0 | Phase 1 | Pending |
+| FR-S1 | M | M0 | Phase 1 | Pending |
+| FR-S2 | M | M0 | Phase 1 | Pending |
+| FR-S3 | M | M0 | Phase 1 | Pending |
+| FR-S4 | M | M0 | Phase 1 | Pending |
+| FR-S5 | M | M0 | Phase 1 | Pending |
+| FR-R1 | M | M0 | Phase 1 | Pending |
+| FR-R2 | M | M0 | Phase 1 | Pending |
+| NFR-1 | M | M0 | Phase 1 | Pending |
+| NFR-2 | M | M0 | Phase 1 | Pending |
+| NFR-3 | M | M0 | Phase 1 | Pending |
+| FR-D4 | M | M1 | Phase 2 | Pending |
+| FR-S6 | M | M1 | Phase 2 | Pending |
+| FR-S7 | M | M1 | Phase 2 | Pending |
+| FR-S11 | M | M1 | Phase 2 | Pending |
+| FR-S12 | M | M1 | Phase 2 | Pending |
+| FR-S8 | S | M1 | Phase 2 | Pending |
+| FR-S9 | S | M1 | Phase 2 | Pending |
+| FR-I7 | M | M1 | Phase 2 | Pending |
+| FR-I8 | M | M1 | Phase 2 | Pending |
+| FR-I1 | M | M1 | Phase 2 | Pending |
+| FR-I2 | M | M1 | Phase 2 | Pending |
+| FR-I3 | M | M1 | Phase 2 | Pending |
+| FR-I4 | M | M1 | Phase 2 | Pending |
+| FR-I6 | M | M1 | Phase 2 | Pending |
+| FR-I5 | S | M1 | Phase 2 | Pending |
+| FR-Q1 | M | M1 | Phase 2 | Pending |
+| FR-Q2 | M | M1 | Phase 2 | Pending |
+| FR-Q3 | M | M1 | Phase 2 | Pending |
+| FR-C9 | M | M1 | Phase 2 | Pending |
+| FR-R4 | M | M1 | Phase 2 | Pending |
+| NFR-4 | M | M1 | Phase 2 | Pending |
+| NFR-5 | M | M1 | Phase 2 | Pending |
+| NFR-10 | M | M1 | Phase 2 | Pending |
+| NFR-13 | M | M1 | Phase 2 | Pending |
+| FR-Q4 | S | M2 | Phase 3 | Pending |
+| FR-C1 | M | M2 | Phase 3 | Pending |
+| FR-C2 | M | M2 | Phase 3 | Pending |
+| FR-C3 | M | M2 | Phase 3 | Pending |
+| FR-C4 | M | M2 | Phase 3 | Pending |
+| FR-C5 | M | M2 | Phase 3 | Pending |
+| FR-C7 | S | M2 | Phase 3 | Pending |
+| NFR-7 | S | M2 | Phase 3 | Pending |
+| NFR-11 | M | M2 | Phase 3 | Pending |
+| FR-D7 | M | M3 | Phase 4 | Pending |
+| FR-C10 | M | M3 | Phase 4 | Pending |
+| FR-P1 | M | M3 | Phase 4 | Pending |
+| FR-P2 | M | M3 | Phase 4 | Pending |
+| FR-P3 | M | M3 | Phase 4 | Pending |
+| FR-P4 | M | M3 | Phase 4 | Pending |
+| FR-P5 | M | M3 | Phase 4 | Pending |
+| FR-P7 | M | M3 | Phase 4 | Pending |
+| FR-P6 | S | M3 | Phase 4 | Pending |
+| FR-V1 | M | M3 | Phase 4 | Pending |
+| FR-V2 | M | M3 | Phase 4 | Pending |
+| NFR-6 | M | M3 | Phase 4 | Pending |
+| FR-F1 | M | M4 | Phase 5 | Pending |
+| FR-F2 | M | M4 | Phase 5 | Pending |
+| FR-F4 | S | M4 | Phase 5 | Pending (conditional on Immich opt-in) |
+| FR-D6 | M | M5 | Phase 6 | Pending |
+| FR-V3 | M | M5 | Phase 6 | Pending |
+| FR-V4 | M | M5 | Phase 6 | Pending |
+| FR-V5 | S | M5 | Phase 6 | Pending |
+| FR-R3 | S | M5 | Phase 6 | Pending |
+| FR-V6 | M | M6 | Phase 7 | Pending |
+| FR-W1 | M | M6 | Phase 7 | Pending |
+| FR-W2 | M | M6 | Phase 7 | Pending |
+| FR-W3 | M | M6 | Phase 7 | Pending |
+| FR-W4 | M | M6 | Phase 7 | Pending |
+| FR-W5 | S | M6 | Phase 7 | Pending |
+| FR-W6 | S | M6 | Phase 7 | Pending |
+| NFR-8 | S | M6 | Phase 7 | Pending |
+| NFR-12 | M | M6 | Phase 7 | Pending |
+
+### Optional / stretch (Could-priority — non-blocking, noted against their phase)
+
+| Requirement | Pri | Milestone | Phase | Status |
+|-------------|-----|-----------|-------|--------|
+| NFR-9 | C | M0+ | Phase 1 | Optional |
+| FR-C8 | C | M2 | Phase 3 | Optional (effectively required for NFR-7) |
+| FR-S10 | C | M2 | Phase 3 | Optional |
+| FR-C6 | C | M2 | Phase 3 | Optional |
+| FR-Q5 | C | M2+ | Phase 3 | Optional |
+| FR-F3 | C | M4 | Phase 5 | Optional |
+| FR-F5 | C | M4 | Phase 5 | Optional |
+
+**Coverage summary:** 63 Must + 13 Should = 76 v1 requirements mapped across 7 phases (100%). 7
+Could-priority items noted as optional/stretch. No `v2 / Deferred` or `Out of Scope` items mapped.
