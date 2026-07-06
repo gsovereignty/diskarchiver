@@ -1,0 +1,45 @@
+[project]
+name = "diskarchiver"
+version = "0.1.0"
+description = "Consolidate accumulated drives into one verified, browsable archive with completeness-with-proof (G1)."
+readme = "README.md"
+requires-python = ">=3.13"
+license = { text = "Proprietary" }
+authors = [{ name = "Gareth Hayes" }]
+dependencies = [
+    "blake3>=1.0.9",
+    "click>=8.1",
+    "puremagic>=2.0",
+    "pyexiftool>=0.5.6",
+]
+
+[project.scripts]
+diskarchiver = "diskarchiver.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/diskarchiver"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+    "hardware: requires real drive/SMART hardware (deselect with '-m \"not hardware\"')",
+    "benchmark: throughput/perf benchmark (deselect with '-m \"not benchmark\"')",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

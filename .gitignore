@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# uv / virtualenv
+.venv/
+
+# Catalog databases (never commit real catalogs)
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite.*.bak
+
+# Local config (defaults are baked in; a real config is user/machine-local)
+diskarchiver.toml
+
+# macOS
+.DS_Store
