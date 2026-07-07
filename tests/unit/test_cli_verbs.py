@@ -57,6 +57,15 @@ def test_stub_verb_exits_nonzero_not_implemented() -> None:
 # ``destination`` field yet); wiring the CLI to supply ``dest`` is a follow-up that
 # lands with the config.destination field. ``run(config_path, dest, json_output)``
 # is fully exercised by tests/integration/test_preflight_dest.py.
+#
+# NOTE (02-11): ``snapshot`` is likewise omitted — plan 02-11 filled its ``run()``
+# body (FR-I6/NFR-5 crash-safe catalog snapshot), so it is no longer a
+# not-yet-implemented stub. It remains asserted in ``--help`` above. The ``cli.py``
+# delegator passes the positional argument through as the runtime destination
+# directory (DD-9/NFR-10 — a plain mounted dir, not a config key); invoking
+# ``snapshot`` with no destination now raises a clean ClickException rather than the
+# stub message. ``run(config_path, dest, keep)`` is fully exercised by
+# tests/unit/test_snapshot.py.
 @pytest.mark.parametrize(
     ("argv", "verb"),
     [
@@ -66,7 +75,6 @@ def test_stub_verb_exits_nonzero_not_implemented() -> None:
         (["report"], "report"),
         (["approve", "sel"], "approve"),
         (["reject", "sel"], "reject"),
-        (["snapshot"], "snapshot"),
     ],
 )
 def test_each_stub_resolves_and_reports_not_implemented(argv: list[str], verb: str) -> None:
