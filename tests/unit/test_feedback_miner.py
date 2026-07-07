@@ -132,9 +132,10 @@ def test_candidate_rules_are_proposals_with_support(tmp_catalog) -> None:
 
 
 def test_miner_writes_nothing_to_disk_or_config(tmp_catalog) -> None:
+    from diskarchiver import config as config_mod
+
     _seed_corrections(tmp_catalog)
-    pack = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.abspath(prompt_mod.__file__)))), "config", "categories.toml")
+    pack = os.fspath(config_mod._DEFAULT_RULE_PACK_DIR / "categories.toml")
     before_mtime = os.path.getmtime(pack)
     before_rows = tmp_catalog.execute("SELECT COUNT(*) FROM classifications").fetchone()[0]
 

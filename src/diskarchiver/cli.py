@@ -299,6 +299,14 @@ def classify(
     "catalog's Tier-2 population).",
 )
 @click.option(
+    "--feedback",
+    "feedback",
+    is_flag=True,
+    default=False,
+    help="Mine manual corrections into few-shot exemplars + candidate Tier-1 rule "
+    "proposals (FR-C7); proposals are human-approved, never auto-applied.",
+)
+@click.option(
     "--json",
     "json_output",
     is_flag=True,
@@ -310,9 +318,10 @@ def pilot(
     ctx: click.Context,
     labelled_path: str | None,
     corpus_size: int | None,
+    feedback: bool,
     json_output: bool,
 ) -> None:
-    """Run the 1k-object pilot: D3-10 bars, calibrated D3-11 thresholds, NFR-7 projection."""
+    """Run the 1k-object pilot (D3-10 bars, D3-11 thresholds, NFR-7) or mine FR-C7 feedback."""
     from .commands import pilot as impl
 
     _echo(
@@ -321,6 +330,7 @@ def pilot(
             labelled_path,
             json_output=json_output,
             corpus_size=corpus_size,
+            feedback=feedback,
         )
     )
 

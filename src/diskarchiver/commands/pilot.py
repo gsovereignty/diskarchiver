@@ -20,7 +20,9 @@ import json
 import click
 
 from .. import llm
+from ..catalog import db
 from ..classify import pilot as pilot_mod
+from ..feedback import miner as miner_mod
 from . import open_catalog
 
 
@@ -117,15 +119,64 @@ def _render(payload: dict) -> list[str]:
     return lines
 
 
+def _feedback_payload(mined: miner_mod.MinedFeedback) -> dict:
+    return {
+        "exemplars": list(mined.exemplars),
+        "candidate_rules": [
+            {"signal": r.signal, "category": r.category, "support": r.support,
+             "stage": r.stage}
+            for r in mined.candidate_rules
+        ],
+    }
+
+
+def _render_feedback(payload: dict) -> list[str]:
+    """Render the FR-C7 mined exemplars + candidate rules (M0/M1 terminal ethos)."""
+    lines: list[str] = []
+    lines.append(f"FR-C7 feedback: {len(payload['exemplars'])} mined exemplar(s) "
+                 "(hash into prompt_version when injected).")
+    for i, ex in enumerate(payload["exemplars"], 1):
+        lines.append(f"  {i}. {ex['category']} <- kind={ex['kind']} dirs={ex['directories']}")
+    lines.append("")
+    rules = payload["candidate_rules"]
+    lines.append(f"Candidate Tier-1 rules ({len(rules)} proposal(s) — human-approved "
+                 "into categories.toml, NEVER auto-applied):")
+    for r in rules:
+        lines.append(f"  {r['signal']} -> {r['category']}  (support={r['support']})")
+    if not rules:
+        lines.append("  (none — no recurring correction reached the support threshold)")
+    return lines
+
+
+def _run_feedback(config_path: str | None, json_output: bool) -> list[str]:
+    """FR-C7 read-only miner surface (``pilot --feedback``) — no new cli verb."""
+    cfg, rw = open_catalog(config_path)
+    rw.close()
+    conn = db.connect_readonly(cfg.catalog_path)
+    try:
+        mined = miner_mod.mine_corrections(conn)
+    finally:
+        conn.close()
+    payload = _feedback_payload(mined)
+    if json_output:
+        return [json.dumps(payload)]
+    return _render_feedback(payload)
+
+
 def run(
     config_path: str | None,
     labelled_path: str | None = None,
     *,
     json_output: bool = False,
     corpus_size: int | None = None,
+    feedback: bool = False,
 ) -> list[str]:
     """Run the pilot over the labelled slice; report the D3-10 bars, D3-11
-    thresholds, and the NFR-7 projection (plain table / ``--json``)."""
+    thresholds, and the NFR-7 projection (plain table / ``--json``). With
+    ``feedback=True``, mine manual corrections into exemplars + candidate rules
+    (FR-C7) instead."""
+    if feedback:
+        return _run_feedback(config_path, json_output)
     if not labelled_path:
         raise click.ClickException(
             "pilot needs a labelled slice: 'pilot --labelled <path.json>'."
