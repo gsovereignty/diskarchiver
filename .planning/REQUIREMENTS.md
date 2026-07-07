@@ -110,8 +110,8 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 - [ ] **FR-C9** [M] (M1): Disposition stage — per-object `keep`/`skip:<reason>` decided after
   indexing; application *data* is keep; sensitive + Time Machine always keep; keep dominates.
 
-- [ ] **FR-C1** [M] (M2): User-editable versioned taxonomy defines archive structure + placement rules.
-- [ ] **FR-C2** [M] (M2): Tier-1 deterministic rules engine (MIME/ext/EXIF/path/size/junk/sensitive/TM);
+- [x] **FR-C1** [M] (M2): User-editable versioned taxonomy defines archive structure + placement rules.
+- [x] **FR-C2** [M] (M2): Tier-1 deterministic rules engine (MIME/ext/EXIF/path/size/junk/sensitive/TM);
   auditable, re-runnable, every hit records the rule; target ≥80% of unique objects.
 
 - [ ] **FR-C3** [M] (M2): Tier-2 local-LLM classification for the remainder — batched, unique objects

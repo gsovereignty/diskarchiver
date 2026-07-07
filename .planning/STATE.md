@@ -4,13 +4,13 @@ milestone: v1.0
 milestone_name: milestone
 status: executing
 stopped_at: Phase 3 context gathered
-last_updated: "2026-07-07T10:55:46.504Z"
+last_updated: "2026-07-07T11:53:35.567Z"
 last_activity: 2026-07-07 -- Phase 03 planning complete
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 36
-  completed_plans: 26
+  completed_plans: 27
   percent: 14
 ---
 
@@ -59,6 +59,7 @@ Progress: [█░░░░░░░░░] 14%
 | Phase 01 P01-05 | ~20min | 2 tasks | 4 files |
 | Phase 01 P01-06 | ~25min | 2 tasks | 9 files |
 | Phase 01 P01-07 | ~20min | 3 tasks | 7 files |
+| Phase 03 P01 | ~15min | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -80,6 +81,8 @@ Recent decisions affecting current work:
 - [Phase ?]: Plan 01-06: NFR-1 proven via static write-open audit + runtime source-unchanged probe; sleep-inhibit is a Platform capability (macOS caffeinate -dims -w pid) with a no-op default (NFR-9).
 - [Phase ?]: Plan 01-07: FR-R2 dual-write (events row + JSONL line) inside the mutating transaction; JSONL sink derived from the catalog file, appended before commit so a logging failure aborts the op (no audit gap, T-07-01).
 - [Phase ?]: Plan 01-07: status has two views (fleet + per-drive) as plain table or --json with an always-shown HEALTH column and a suspect/unwaived-read-error banner (D-08); all reads via a read-only WAL connection (T-07-03).
+- [Phase ?]: Plan 03-01: categories.yaml ported to categories.toml (D2-22/A4), loads via load_rule_pack('categories') version=1 + content_hash zero-dep; YAML null tier1 destinations become empty-string route-to-Tier-2.
+- [Phase ?]: Plan 03-01: built tests/fixtures/catalog_m1.py build_m1_catalog(path) + m1_catalog conftest fixture — deterministic catalog-side M1 corpus (14 objects, cross-drive dupes, sensitive object, backup:time-machine tree) for Phase-3 Tier-1/LLM unit tests, no real model/drive.
 
 ### Pending Todos
 
@@ -105,6 +108,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-07-07T09:40:59.945Z
+Last session: 2026-07-07T11:53:08.552Z
 Stopped at: Phase 3 context gathered
-Resume file: .planning/phases/03-classification-m2/03-CONTEXT.md
+Resume file: None
