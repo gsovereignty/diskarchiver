@@ -49,6 +49,7 @@ updated: 2026-07-07
 | 03-04-01 | 04 | 2 | NFR-11 | T-3-02 | Config-selected provider; localhost-only; safe defaults | unit | `pytest tests/unit/test_llm_protocol.py -x` | ❌ W0 | ⬜ pending |
 | 03-04-02 | 04 | 2 | FR-C4 | T-3-06 | One schema source → GBNF+JSON-schema; validator rejects OOV | unit | `pytest tests/unit/test_schema_and_retry.py -k "schema or validate" -x` | ❌ W0 | ⬜ pending |
 | 03-04-03 | 04 | 2 | FR-C4/C5 | T-3-01, T-3-SC | Fenced injection; content-hashed prompt_version; ladder never drops/dupes | unit | `pytest tests/unit/test_prompt_version_supersede.py tests/unit/test_schema_and_retry.py -x` | ❌ W0 | ⬜ pending |
+| 03-04-04 | 04 | 2 | NFR-11/FR-C3/C4 | T-3-02, T-3-05 | [llm]/[classify] TOML → Config via existing _overlay loader; real CLI path wired | unit | `pytest tests/unit/test_config_llm_sections.py -x` | ❌ W0 | ⬜ pending |
 | 03-05-01 | 05 | 4 | FR-C3/C9 | T-3-04 | Sensitive/TM excluded (D3-04); placement remainder + ambiguous-tree selection; budget batches | unit | `pytest tests/unit/test_upstream_override_filter.py tests/unit/test_ambiguous_tree_selection.py -x` | ❌ W0 | ⬜ pending |
 | 03-05-02 | 05 | 4 | FR-C9/C10 | T-3-04 | Tier-2 tree disposition CLASSIFY call (metadata-only) + keep-dominance propagation; no false skip | unit | `pytest tests/unit/test_tree_verdict_propagation.py -x` | ❌ W0 | ⬜ pending |
 | 03-05-03 | 05 | 4 | FR-C3/C4/C5 | T-3-04, T-3-03, T-3-06, T-3-07, T-3-05 | CAS excerpt read (no source read); idempotent/resumable; keep-default; needs_review; dest string not path | unit | `pytest tests/unit/test_excerpt.py tests/unit/test_classification_idempotency.py -x` | ❌ W0 | ⬜ pending |
@@ -84,6 +85,7 @@ task that owns them (all tests are red until their implementation task turns the
 - [ ] `tests/unit/test_llm_protocol.py` — 03-04-01 (NFR-11, mock provider)
 - [ ] `tests/unit/test_schema_and_retry.py` — 03-04-02/03 (FR-C4/Q-17)
 - [ ] `tests/unit/test_prompt_version_supersede.py` — 03-04-03 (FR-C5)
+- [ ] `tests/unit/test_config_llm_sections.py` — 03-04-04 (NFR-11/FR-C3 config wiring: [llm]/[classify] → Config)
 - [ ] `tests/unit/test_upstream_override_filter.py` — 03-05-01 (D3-04, placement remainder select)
 - [ ] `tests/unit/test_ambiguous_tree_selection.py` — 03-05-01 (FR-C9 ambiguous-tree select, M1-deferred default-keep)
 - [ ] `tests/unit/test_tree_verdict_propagation.py` — 03-05-02 (FR-C9 Tier-2 disposition classify + Q-20 propagation)
