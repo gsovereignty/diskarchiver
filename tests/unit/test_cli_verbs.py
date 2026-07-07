@@ -66,15 +66,27 @@ def test_stub_verb_exits_nonzero_not_implemented() -> None:
 # ``snapshot`` with no destination now raises a clean ClickException rather than the
 # stub message. ``run(config_path, dest, keep)`` is fully exercised by
 # tests/unit/test_snapshot.py.
+# NOTE (02-14): ``dupes`` and ``report`` are likewise omitted — plan 02-14 filled both
+# ``run()`` bodies (FR-Q1/Q2/Q3), so neither is a not-yet-implemented stub any longer.
+# Both remain asserted in ``--help`` above and are exercised by
+# tests/unit/test_dedup_reports.py. ``dupes`` is fully CLI-wired
+# (``run(config, json_output)``). ``report`` takes a ``kind`` argument
+# (``run(config, kind, json_output)``); the 02-02 ``cli.py`` ``report`` delegator does
+# NOT yet pass a ``kind`` — supplying it from the CLI is a follow-up owned by cli.py
+# (02-02). 02-14 does not modify cli.py.
+#
+# NOTE (02-10): ``approve`` and ``reject`` are likewise omitted — plan 02-10 filled both
+# ``run()`` bodies (Gate-1 skip-manifest approve/reject/defer, D2-18/§8.6.1), so neither
+# is a not-yet-implemented stub any longer. Both remain asserted in ``--help`` above and
+# are exercised end-to-end by tests/integration/test_gate1_approval.py. The 02-02
+# ``cli.py`` delegators pass a single ``selector`` positional (``<slug>[:<dir>]``); the
+# ``--defer`` / ``--all`` verdict flags are keyword args on ``approve.run`` not yet wired
+# into ``cli.py`` (a follow-up owned by cli.py, which 02-10 does not modify).
 @pytest.mark.parametrize(
     ("argv", "verb"),
     [
         (["capture", "s"], "capture"),
         (["ingest"], "ingest"),
-        (["dupes"], "dupes"),
-        (["report"], "report"),
-        (["approve", "sel"], "approve"),
-        (["reject", "sel"], "reject"),
     ],
 )
 def test_each_stub_resolves_and_reports_not_implemented(argv: list[str], verb: str) -> None:
