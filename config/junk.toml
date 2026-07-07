@@ -1,0 +1,104 @@
+# junk.toml — v0 seed (FR-S6). Junk is CATALOGUED but auto-classified 'junk' and not staged.
+# Everything here is reviewable and reversible; exclusions are cited by the retirement gate (FR-V3).
+# Sources: Apple TM StdExclusions (via pondini.org / eclecticlight.co), github/gitignore Global
+# templates, czkawka default excludes. See SPEC.md G-11 for the tail-risk rationale.
+# Format: TOML-native rule pack (D2-22); loaded via config.load_rule_pack using stdlib tomllib.
+
+version = 0
+
+[junk_always]                 # safe to classify junk anywhere on any volume
+macos = [
+    ".DS_Store",              # Finder view metadata
+    ".AppleDouble/",          # netatalk per-dir AppleDouble store
+    ".AppleDB/",
+    ".AppleDesktop/",
+    ".Spotlight-V100/",       # Spotlight index (volume root)
+    ".fseventsd/",            # FSEvents journal (volume root)
+    ".Trashes/",              # per-volume trash
+    ".TemporaryItems/",
+    ".DocumentRevisions-V100/",
+    ".apdisk",
+    ".VolumeIcon.icns",
+    ".com.apple.timemachine.donotpresent",
+    "Icon\r",                 # Finder custom-icon file (name is 'Icon' + CR)
+]
+windows = [
+    "Thumbs.db",
+    "ehthumbs.db",
+    "ehthumbs_vista.db",
+    "desktop.ini",
+    "$RECYCLE.BIN/",
+    "RECYCLER/",              # pre-Vista recycle bin
+    "RECYCLED/",              # Win9x recycle bin (decade-old drives)
+    "System Volume Information/",
+    "hiberfil.sys",
+    "pagefile.sys",
+    "swapfile.sys",
+    "*.stackdump",
+]
+linux = [
+    ".Trash-*/",              # XDG per-volume trash
+    "lost+found/",
+    ".directory",             # KDE folder metadata
+]
+developer_caches = [          # note: .git/ is NOT junk — it is a tree-root marker (categories.yaml)
+    "node_modules/",
+    "__pycache__/",
+    "*.pyc",
+    ".venv/",
+    "venv/",
+    ".gradle/",
+    ".m2/repository/",
+    "Pods/",
+    "vendor/bundle/",
+    "DerivedData/",
+    ".tox/",
+    ".mypy_cache/",
+    ".pytest_cache/",
+    ".sass-cache/",
+    "bower_components/",
+    # deliberately NOT: build/, dist/, target/ — too generic outside a detected project tree;
+    # inside a detected project tree the whole tree is placed atomically anyway (§12.4)
+]
+
+[junk_always.appledouble]
+pattern = "._*"
+rule = "junk-if-sibling"      # ._foo.jpg is junk ONLY when sibling foo.jpg exists in the same
+                              # dir; orphaned ._* files are flagged low-confidence junk instead
+                              # (may hold legacy resource-fork-only data)
+
+[junk_in_os_backup_tree_only]
+# Applied ONLY under a detected full-machine-backup root. Real documents hide in these
+# trees (Users/<x>/Documents inside an old machine backup) — never blanket-skip the tree.
+windows_tree = [
+    "Windows/",
+    "Program Files/",
+    "Program Files (x86)/",
+    "ProgramData/",
+    "*/AppData/Local/Temp/",
+    "*/AppData/Local/Microsoft/Windows/INetCache/",
+    "*/Local Settings/Temporary Internet Files/",
+]
+macos_tree = [                # from Time Machine StdExclusions lineage
+    "System/",
+    "Library/Caches/",
+    "*/Library/Caches/",
+    "Library/Logs/",
+    "*/Library/Logs/",
+    "private/var/vm/",
+    "private/var/tmp/",
+    "private/tmp/",
+    ".hotfiles.btree",
+    "cores/",
+]
+app_caches = [
+    "*/Google/Chrome/*/Cache/",
+    "*/Mozilla/Firefox/Profiles/*/cache2/",
+    "*/iTunes/Album Artwork/Cache/",
+    "*/iPod Photo Cache/",
+]
+
+[junk_in_os_backup_tree_only.backup_root_markers]
+# ≥2 must match among the root's children to flag a backup tree
+windows = ["Windows/System32", "Program Files", "Documents and Settings", "ProgramData"]
+macos = ["System/Library/CoreServices", "Library/Preferences", "private/var", "Applications/Utilities"]

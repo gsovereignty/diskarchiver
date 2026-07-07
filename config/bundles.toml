@@ -1,0 +1,92 @@
+# bundles.toml — v0 seed (FR-S7, §12.4). Directory suffixes treated as atomic units.
+# RULE: a suffix here marks a bundle ONLY when the path is a directory — several formats
+# (.pages/.numbers/.key, .pkg, .band) exist both as packages and as flat files; is_dir decides.
+# No official macOS registry exists (packages are per-app LSTypeIsPackage); list is curated.
+# Format: TOML-native rule pack (D2-22); loaded via config.load_rule_pack using stdlib tomllib.
+
+version = 0
+
+media_libraries = [
+    ".photoslibrary",         # Photos
+    ".photolibrary",          # iPhoto 9.x+
+    ".migratedphotolibrary",
+    ".aplibrary",             # Aperture
+    ".imovielibrary",
+    ".imovielibrarybundle",
+    ".theater",               # iMovie Theater
+    ".fcpbundle",             # Final Cut Pro X
+    ".fcpproject",
+    ".tvlibrary",
+    ".musiclibrary",
+]
+audio_projects = [
+    ".band",                  # GarageBand
+    ".logicx",                # Logic Pro X
+]
+documents = [
+    ".pages",                 # iWork: package OR flat zip — is_dir decides
+    ".numbers",
+    ".key",
+    ".rtfd",                  # always a package
+    ".scriv",                 # Scrivener
+    ".graffle",               # OmniGraffle (package variant)
+    ".oo3",                   # OmniOutliner
+    ".dtBase2",               # DEVONthink
+]
+dev = [
+    ".xcodeproj",
+    ".xcworkspace",
+    ".playground",
+    ".xcplaygroundpage",
+    ".xcappdata",
+    ".xcresult",
+    ".lproj",
+]
+executables_and_plugins = [
+    ".app",
+    ".framework",
+    ".plugin",
+    ".bundle",
+    ".kext",
+    ".appex",
+    ".qlgenerator",
+    ".mdimporter",
+    ".prefPane",
+    ".saver",
+    ".component",
+    ".vst",
+    ".vst3",                  # package on macOS
+    ".audiounit",
+    ".action",
+    ".workflow",
+    ".scptd",
+    ".osax",
+    ".docset",
+    ".pbproj",                # pre-Xcode Project Builder
+    ".mpkg",                  # old-style installer bundles (modern .pkg is a flat xar file)
+]
+disk_and_vm = [
+    ".sparsebundle",          # directory of band files — NEVER recurse as ordinary files
+    ".vmwarevm",
+    ".pvm",                   # Parallels
+    ".utm",
+]
+contacts_misc = [
+    ".abbu",                  # Address Book archive
+]
+
+flat_never_bundles = [        # look bundle-ish but are single files; recorded as containers (FR-S8)
+    ".dmg",
+    ".sparseimage",
+    ".ipa",
+    ".xip",
+]
+
+# Pre-bundle-era libraries: plain folders detected by name + marker file, not suffix
+[[name_marker_bundles]]
+name = "iPhoto Library"
+marker = "AlbumData.xml"      # iPhoto ≤8; originals live in Originals/ or Masters/
+
+[[name_marker_bundles]]
+name = "iTunes"
+marker = "iTunes Library.itl"
