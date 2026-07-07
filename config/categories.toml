@@ -1,0 +1,62 @@
+# categories.toml — v0 seed (FR-C2 Tier-1 rules input). Extension → kind map + tree-root markers.
+# Extensions are a *signal*, not truth: MIME sniff (puremagic) wins on conflict; both recorded.
+# Seed sources: dyne/file-extension-list, Wikipedia camera-RAW vendor table, curated legacy-Mac additions.
+#
+# Format: TOML-native rule pack (D2-22); loaded via config.load_rule_pack using stdlib tomllib.
+# Byte-faithful port of the v0 config/categories.yaml — SAME content, no semantic change (RESEARCH A4).
+# TOML has no null literal: the former YAML `null` destinations in tier1_category_map
+# (docs_*, archives|disk_images) are represented as the empty string "" — meaning
+# "route to Tier-2, no Tier-1 destination" (see the tier1_category_map comments below).
+
+version = 1
+
+# ── extension → kind maps ─────────────────────────────────────────────────────
+# (top-level arrays; must precede the [table] headers below, per TOML ordering.)
+image_raster = ["jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff", "heic", "heif", "webp", "psd", "xcf", "pict", "pct", "ico", "icns", "tga", "jp2"]
+image_raw = ["cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "orf", "rw2", "raf", "dng", "pef", "rwl", "3fr", "erf", "kdc", "dcr", "mrw", "mos", "iiq", "x3f", "srw", "fff", "mef"]
+image_vector = ["svg", "ai", "eps", "wmf", "emf", "cdr", "sketch", "fig"]  # cdr conflicts with Mac disk image — MIME decides
+video = ["mp4", "m4v", "mov", "avi", "wmv", "mpg", "mpeg", "mts", "m2ts", "mkv", "flv", "f4v", "webm", "3gp", "3g2", "vob", "ogv", "dv", "rm", "rmvb", "asf", "divx", "mxf"]
+audio = ["mp3", "m4a", "m4b", "m4p", "aac", "wav", "aif", "aiff", "flac", "ogg", "oga", "opus", "wma", "mid", "midi", "amr", "ra", "au", "caf", "aa", "aax"]
+docs_office = ["doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "wpd", "wps", "pub", "one"]
+docs_text_pdf_ebook = ["pdf", "txt", "md", "tex", "epub", "mobi", "azw", "azw3", "cbr", "cbz", "djvu", "chm", "ps"]
+archives = ["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "tgz", "tbz2", "sit", "sitx", "sea", "hqx", "cpt", "cab", "arj", "lzh", "z", "zst"]  # sit/hqx/cpt: classic-Mac era
+disk_images = ["dmg", "iso", "img", "sparseimage", "toast", "vhd", "vhdx", "vmdk", "vdi", "qcow2", "nrg", "cue"]
+code = ["c", "h", "cpp", "hpp", "py", "js", "ts", "java", "rb", "go", "rs", "swift", "m", "mm", "sh", "pl", "php", "css", "html", "htm", "sql", "json", "yaml", "yml", "xml", "ipynb", "cs", "kt"]
+fonts = ["ttf", "otf", "ttc", "woff", "woff2", "dfont", "pfb", "pfm", "suit"]
+executables_installers = ["exe", "msi", "dll", "bat", "cmd", "com", "scr", "pkg", "deb", "rpm", "apk", "jar", "appimage"]
+databases = ["sqlite", "sqlite3", "db", "mdb", "accdb", "dbf", "fdb", "sdf", "realm"]
+email = ["mbox", "pst", "ost", "olm", "emlx", "eml", "msg", "dbx", "nsf"]  # dbx = Outlook Express (old drives)
+gps_fitness = ["gpx", "fit", "tcx", "kml", "kmz"]
+cad_3d = ["stl", "obj", "fbx", "dae", "blend", "3ds", "dwg", "dxf", "skp", "step", "stp", "iges", "scad"]
+
+# companion classification (§12.3), never independent placement
+sidecars = ["xmp", "aae", "thm", "srt", "sub", "idx", "nfo", "cue-audio", "m3u", "pls", "gpx-paired"]
+
+# ── tree_root_markers ─────────────────────────────────────────────────────────
+# Presence of one of these at a directory root ⇒ classify the WHOLE tree as a project
+# (tree_instances row, §12.4); per-file classification stops at the boundary.
+[tree_root_markers]
+files = [".git", ".svn", ".hg", "package.json", "Cargo.toml", "go.mod", "pom.xml",
+         "build.gradle", "Gemfile", "requirements.txt", "pyproject.toml", "setup.py",
+         "Makefile", "CMakeLists.txt", "composer.json", "mix.exs", ".sln"]
+dir_suffixes = [".xcodeproj"]  # marker is itself a bundle dir beside the tree
+
+# ── date_plausibility ─────────────────────────────────────────────────────────
+# G-6: camera-clock-never-set clusters route to review.
+[date_plausibility]
+min_year = 1990
+suspicious_exact_dates = ["1970-01-01", "1980-01-01", "2000-01-01", "2008-01-01"]
+
+# ── tier1_category_map: kind → taxonomy destination (§12.1) when unambiguous ───
+# Empty string "" == the former YAML `null`: NO Tier-1 destination, route to Tier-2.
+[tier1_category_map]
+"image_raster+exif_camera" = "memories/photos"      # has camera EXIF ⇒ a photograph someone took
+image_raw = "memories/photos"
+"video+camera_metadata" = "memories/videos"
+"video+commercial_signals" = "library/movies-tv"    # runtime>60m ∧ no camera metadata ⇒ Tier-2 confirm
+"audio+music_tags" = "library/music"
+email = "correspondence"
+"docs_*" = ""                                        # documents always go through Tier-2 (topic needed)
+"archives|disk_images" = ""                          # container triage (FR-S8/OR-4)
+executables_installers = "library/software"
+fonts = "library/software"
