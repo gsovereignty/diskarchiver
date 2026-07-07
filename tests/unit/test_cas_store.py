@@ -54,6 +54,27 @@ def test_stage_object_publishes_and_rehashes_equal(cas_dest):
     assert _tmps_in_shard(staging_root, digest) == []
 
 
+def test_stage_object_never_writes_to_source(cas_dest):
+    # NFR-1/DD-5 runtime proof for the sanctioned destination-writer: the store
+    # copies FROM the source into the destination CAS and never mutates the source.
+    staging_root = _staging(cas_dest)
+    content = b"immutable source bytes\n" * 128
+    digest = _digest(content)
+    src = cas_dest / "src.bin"
+    src.write_bytes(content)
+    before = os.stat(src)
+
+    store.stage_object(os.fspath(src), staging_root, digest)
+
+    after = os.stat(src)
+    assert (before.st_ino, before.st_mtime_ns, before.st_size) == (
+        after.st_ino,
+        after.st_mtime_ns,
+        after.st_size,
+    )
+    assert Path(src).read_bytes() == content
+
+
 def test_stage_object_never_stage_known_does_not_rewrite(cas_dest):
     staging_root = _staging(cas_dest)
     content = b"already known bytes\n" * 64

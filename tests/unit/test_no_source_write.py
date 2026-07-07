@@ -26,6 +26,16 @@ from diskarchiver.scan import pipeline
 
 _SRC = Path(__file__).resolve().parents[2] / "src" / "diskarchiver"
 
+# Sanctioned DESTINATION-write packages. NFR-1 forbids writing to a *source* drive,
+# not to the destination. The content-addressed staging (``cas``) package is the
+# tool's only file-write path and writes EXCLUSIVELY under the destination
+# ``staging_root`` (temp-in-shard + fsync + os.replace, FR-I1/I4): it opens every
+# source read-only and never derives a write path from a source. That destination-
+# only invariant is proven at runtime instead — see the CAS "source unchanged"
+# tests (``test_cas_store.py`` / ``test_cas_tee.py``) — so the static audit exempts
+# this package to avoid a false positive on its legitimate destination writes.
+_DEST_WRITE_PKGS = ("cas",)
+
 # A builtin/pathlib open whose mode literal requests write/append/exclusive/update.
 # The negative look-behind excludes ``subprocess.Popen(`` and method-style
 # ``ExifBatch.open()`` (no mode arg); ``rb``/``r`` read modes never match because
@@ -37,7 +47,10 @@ _WRITE_HELPERS = re.compile(r"\.(write_text|write_bytes)\s*\(")
 
 
 def _py_sources() -> list[Path]:
-    return sorted(_SRC.rglob("*.py"))
+    exempt = {_SRC / pkg for pkg in _DEST_WRITE_PKGS}
+    return sorted(
+        p for p in _SRC.rglob("*.py") if not any(ex in p.parents for ex in exempt)
+    )
 
 
 def test_no_write_mode_open_in_src():
