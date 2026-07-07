@@ -283,6 +283,49 @@ def classify(
 
 
 @main.command()
+@click.option(
+    "--labelled",
+    "labelled_path",
+    type=click.Path(dir_okay=False, path_type=str),
+    default=None,
+    help="Path to the labelled-slice JSON (the 1k-object M2 gate set). [FR-C7/NFR-7]",
+)
+@click.option(
+    "--corpus-size",
+    "corpus_size",
+    type=int,
+    default=None,
+    help="Full-corpus object count for the NFR-7 projection (default: the "
+    "catalog's Tier-2 population).",
+)
+@click.option(
+    "--json",
+    "json_output",
+    is_flag=True,
+    default=False,
+    help="Emit machine-readable JSON instead of the plain table (D-05).",
+)
+@click.pass_context
+def pilot(
+    ctx: click.Context,
+    labelled_path: str | None,
+    corpus_size: int | None,
+    json_output: bool,
+) -> None:
+    """Run the 1k-object pilot: D3-10 bars, calibrated D3-11 thresholds, NFR-7 projection."""
+    from .commands import pilot as impl
+
+    _echo(
+        impl.run(
+            ctx.obj[CONFIG_OBJ_KEY],
+            labelled_path,
+            json_output=json_output,
+            corpus_size=corpus_size,
+        )
+    )
+
+
+@main.command()
 @click.argument("selector")
 @click.pass_context
 def approve(ctx: click.Context, selector: str) -> None:

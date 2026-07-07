@@ -22,7 +22,6 @@ import pytest
 
 from diskarchiver.cas.store import cas_object_path
 from diskarchiver.catalog.writer import CatalogWriter
-from diskarchiver.classify import pilot
 from diskarchiver.classify import placement_rules
 from diskarchiver.classify.pilot import (
     Labelled,
