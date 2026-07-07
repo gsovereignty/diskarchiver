@@ -15,7 +15,6 @@ from diskarchiver.disposition.rules import SKIP_REASONS
 from diskarchiver.llm import schema as sch
 from diskarchiver.llm.validate import SchemaError, validate
 
-
 # ── schema source + generators ───────────────────────────────────────────────
 
 
@@ -50,23 +49,23 @@ def test_schema_json_schema_derives_category_enum_from_nine_buckets():
 
 def test_schema_gbnf_contains_every_bucket_and_tracks_the_set():
     gbnf = sch.to_gbnf(sch.PLACEMENT_SCHEMA)
+    # GBNF encodes a JSON-string literal with escaped quotes: \"documents\".
     for bucket in NINE_BUCKETS:
-        assert f'"{bucket}"' in gbnf
+        assert f'\\"{bucket}\\"' in gbnf
     # a schema built with an extra enum value yields a DIFFERENT grammar — the
     # artifacts are a pure function of the schema, so editing the vocab changes them.
-    extended = tuple(sch.PLACEMENT_SCHEMA)
-    fields = list(extended)
+    fields = list(sch.PLACEMENT_SCHEMA)
     idx = [i for i, f in enumerate(fields) if f.name == "category"][0]
     fields[idx] = sch.Field(name="category", kind="enum", enum=(*fields[idx].enum, "newbucket"))
     assert sch.to_gbnf(tuple(fields)) != gbnf
-    assert '"newbucket"' in sch.to_gbnf(tuple(fields))
+    assert '\\"newbucket\\"' in sch.to_gbnf(tuple(fields))
 
 
 def test_schema_gbnf_leaves_rationale_free_text():
     gbnf = sch.to_gbnf(sch.DISPOSITION_SCHEMA)
     # rationale maps to the generic json string rule, not an enum alternation.
     assert "rationale" in gbnf
-    assert '"keep"' in gbnf and '"skip"' in gbnf  # the enum IS constrained
+    assert '\\"keep\\"' in gbnf and '\\"skip\\"' in gbnf  # the enum IS constrained
 
 
 # ── zero-dep validator ───────────────────────────────────────────────────────
