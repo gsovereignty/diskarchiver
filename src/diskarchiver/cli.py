@@ -207,6 +207,14 @@ def report(ctx: click.Context, kind: str, json_output: bool) -> None:
     help="Run the deterministic Tier-1 placement engine over the drive's objects (FR-C2).",
 )
 @click.option(
+    "--tier2",
+    "tier2",
+    is_flag=True,
+    default=False,
+    help="Run the local-only Tier-2 LLM pass: ambiguous-tree disposition + "
+    "placement of the remainder with a CAS excerpt (FR-C3/C4/C5, resumable).",
+)
+@click.option(
     "--coverage",
     "coverage",
     is_flag=True,
@@ -225,10 +233,11 @@ def classify(
     ctx: click.Context,
     slug: str | None,
     tier1: bool,
+    tier2: bool,
     coverage: bool,
     json_output: bool,
 ) -> None:
-    """Run Tier-1 placement (`<slug> --tier1`) or report coverage/taxonomy-fit (`--coverage`)."""
+    """Run Tier-1/Tier-2 placement (`<slug> --tier1`/`--tier2`) or report coverage."""
     from .commands import classify as impl
 
     _echo(
@@ -236,6 +245,7 @@ def classify(
             ctx.obj[CONFIG_OBJ_KEY],
             slug=slug,
             tier1=tier1,
+            tier2=tier2,
             coverage=coverage,
             json_output=json_output,
         )

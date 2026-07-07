@@ -26,11 +26,12 @@ import sqlite3
 import click
 
 from .. import config as config_mod
-from .. import events
+from .. import events, llm
 from ..catalog import db
 from ..catalog.writer import CatalogWriter
 from ..classify import coverage as coverage_mod
 from ..classify import placement_rules
+from ..classify import tier2 as tier2_mod
 from . import open_catalog
 
 # Live keep objects on a drive that still need a Tier-1 placement (skip-approved
@@ -97,6 +98,35 @@ def _run_tier1(config_path: str | None, slug: str) -> list[str]:
             f"Tier-1 placement on '{slug}': {placed} of {candidates} keep object(s) "
             f"placed by rule, {remainder} left as the Tier-2 remainder "
             f"({placed_total} unique object(s) placed catalog-wide)."
+        ]
+    finally:
+        conn.close()
+
+
+def _run_tier2(config_path: str | None, slug: str) -> list[str]:
+    """Run the full Tier-2 pass (disposition trees + placement remainder) for a drive.
+
+    Resolves the bound drive (the run is catalog-wide per unique object, like
+    ``--tier1``; the slug validates/scopes), selects the config-driven provider
+    (``llm.get_provider`` — local-only guard, no ``if model==`` branch), runs both
+    Tier-2 stages (idempotent + resumable, committing per batch), then emits a
+    run-level ``classify-tier2`` audit event.
+    """
+    cfg, conn = open_catalog(config_path)
+    try:
+        _resolve_drive(conn, slug)  # clean ClickException on an unknown slug
+        try:
+            provider = llm.get_provider(cfg)
+        except llm.LLMConfigError as exc:
+            raise click.ClickException(str(exc)) from exc
+
+        result = tier2_mod.run_tier2(conn, provider, cfg, drive_id=None)
+        events.emit(conn, "classify-tier2", slug, result)
+        conn.commit()
+        return [
+            f"Tier-2 on '{slug}': {result['trees']} ambiguous tree(s) dispositioned, "
+            f"{result['propagated']} member disposition(s) propagated, "
+            f"{result['placed']} object(s) placed."
         ]
     finally:
         conn.close()
@@ -186,18 +216,26 @@ def run(
     slug: str | None = None,
     *,
     tier1: bool = False,
+    tier2: bool = False,
     coverage: bool = False,
     json_output: bool = False,
 ) -> list[str]:
-    """Dispatch the ``classify`` verb: Tier-1 placement run or coverage report."""
+    """Dispatch the ``classify`` verb: Tier-1/Tier-2 run or coverage report."""
     if tier1:
         if not slug:
             raise click.ClickException(
                 "classify --tier1 needs a drive slug: 'classify <slug> --tier1'."
             )
         return _run_tier1(config_path, slug)
+    if tier2:
+        if not slug:
+            raise click.ClickException(
+                "classify --tier2 needs a drive slug: 'classify <slug> --tier2'."
+            )
+        return _run_tier2(config_path, slug)
     if coverage:
         return _run_coverage(config_path, json_output)
     raise click.ClickException(
-        "classify needs a mode: '<slug> --tier1' (run placement) or '--coverage' (report)."
+        "classify needs a mode: '<slug> --tier1' (run placement), '<slug> --tier2' "
+        "(run the local LLM), or '--coverage' (report)."
     )
