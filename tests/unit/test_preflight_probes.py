@@ -25,7 +25,6 @@ import sys
 
 import pytest
 
-from diskarchiver.platform import base
 from diskarchiver.platform.base import DestinationCapabilities, Platform
 
 

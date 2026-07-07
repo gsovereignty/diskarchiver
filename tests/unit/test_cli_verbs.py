@@ -50,12 +50,18 @@ def test_stub_verb_exits_nonzero_not_implemented() -> None:
     assert "not yet implemented" in result.output
 
 
+# NOTE (02-08): ``preflight-dest`` is intentionally omitted here — plan 02-08 filled
+# its ``run()`` body, so it is no longer a not-yet-implemented stub. It remains
+# asserted in ``--help`` above. Its ``cli.py`` delegator still passes no ``dest``
+# (SPEC §11 shows a config-derived destination and ``config.Config`` has no
+# ``destination`` field yet); wiring the CLI to supply ``dest`` is a follow-up that
+# lands with the config.destination field. ``run(config_path, dest, json_output)``
+# is fully exercised by tests/integration/test_preflight_dest.py.
 @pytest.mark.parametrize(
     ("argv", "verb"),
     [
         (["capture", "s"], "capture"),
         (["ingest"], "ingest"),
-        (["preflight-dest"], "preflight-dest"),
         (["dupes"], "dupes"),
         (["report"], "report"),
         (["approve", "sel"], "approve"),
