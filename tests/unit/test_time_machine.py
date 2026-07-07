@@ -21,12 +21,9 @@ Task 2 — the detector:
 
 from __future__ import annotations
 
-import os
 import plistlib
 import sqlite3
 from types import SimpleNamespace
-
-import pytest
 
 from diskarchiver.platform import base, macos
 
@@ -222,7 +219,9 @@ def _add(
     conn.commit()
 
 
-def _detect(conn: sqlite3.Connection, drive: int, mount: str, platform) -> timemachine.TimeMachineResult:
+def _detect(
+    conn: sqlite3.Connection, drive: int, mount: str, platform
+) -> timemachine.TimeMachineResult:
     w = CatalogWriter(conn)
     w.start()
     result = timemachine.detect_time_machine(
@@ -286,7 +285,10 @@ def test_errored_member_sets_incomplete(tmp_catalog) -> None:
     drive, scan = _seed_drive(tmp_catalog)
     snap = "Backups.backupdb/imac/2020-01-01-000000"
     _add(tmp_catalog, drive, scan, f"{snap}/HD/ok.txt", b"\x01" * 32)
-    _add(tmp_catalog, drive, scan, f"{snap}/HD/locked.txt", None, error="errno=13: Permission denied")
+    _add(
+        tmp_catalog, drive, scan, f"{snap}/HD/locked.txt", None,
+        error="errno=13: Permission denied",
+    )
     _detect(tmp_catalog, drive, "/Volumes/tm1", _FakePlatform(is_tm=True))
     (incomplete,) = tmp_catalog.execute(
         "SELECT incomplete FROM tree_instances WHERE drive_id=? AND root_path=?",
@@ -323,12 +325,13 @@ def test_tm_member_force_kept_even_inside_skip_os_dir(tmp_catalog) -> None:
 
     rulepack = config.load_rule_pack("junk").sections
     drive, scan = _seed_drive(tmp_catalog)
+    snap = "Backups.backupdb/imac/2020-01-01-000000"
     # A >=2-marker Windows backup tree so classify would skip:os inside it.
-    _add(tmp_catalog, drive, scan, "Backups.backupdb/imac/2020-01-01-000000/Windows/System32/k.dll", b"\xa1" * 32)
-    _add(tmp_catalog, drive, scan, "Backups.backupdb/imac/2020-01-01-000000/Program Files/app.exe", b"\xa2" * 32)
-    _add(tmp_catalog, drive, scan, "Backups.backupdb/imac/2020-01-01-000000/ProgramData/d.bin", b"\xa3" * 32)
+    _add(tmp_catalog, drive, scan, f"{snap}/Windows/System32/k.dll", b"\xa1" * 32)
+    _add(tmp_catalog, drive, scan, f"{snap}/Program Files/app.exe", b"\xa2" * 32)
+    _add(tmp_catalog, drive, scan, f"{snap}/ProgramData/d.bin", b"\xa3" * 32)
     tm_hash = b"\xb0" * 32
-    _add(tmp_catalog, drive, scan, "Backups.backupdb/imac/2020-01-01-000000/Windows/System32/tm.dll", tm_hash)
+    _add(tmp_catalog, drive, scan, f"{snap}/Windows/System32/tm.dll", tm_hash)
 
     _detect(tmp_catalog, drive, "/Volumes/tm1", _FakePlatform(is_tm=True))
 

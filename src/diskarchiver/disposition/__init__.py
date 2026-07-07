@@ -8,6 +8,9 @@ after indexing. Pure / catalog-only: no OS calls, no source reads.
   * :mod:`diskarchiver.disposition.rules` — the FR-C9 skip-reason vocabulary,
     the directory-granularity verdict classifier, and the keep-dominance
     object-verdict composition (with the sensitive / Time Machine overrides).
+  * :mod:`diskarchiver.disposition.timemachine` — FR-S12 Time Machine detection:
+    records each backup tree as a protected ``tree_instances`` row and exposes the
+    ``is_protected_tree_member`` force-keep predicate (FR-C10/D2-04).
 """
 
 from __future__ import annotations
