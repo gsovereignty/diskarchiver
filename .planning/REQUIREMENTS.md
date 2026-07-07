@@ -107,7 +107,7 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 
 ### Classification (FR-C)
 
-- [ ] **FR-C9** [M] (M1): Disposition stage — per-object `keep`/`skip:<reason>` decided after
+- [x] **FR-C9** [M] (M1): Disposition stage — per-object `keep`/`skip:<reason>` decided after
   indexing; application *data* is keep; sensitive + Time Machine always keep; keep dominates.
 
 - [x] **FR-C1** [M] (M2): User-editable versioned taxonomy defines archive structure + placement rules.
@@ -123,7 +123,7 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 - [x] **FR-C5** [M] (M2): Every classification records tier, rule_id|model+prompt_version,
   input_digest, timestamp — full auditability + re-run idempotency.
 
-- [ ] **FR-C10** [M] (M3): Time Machine backups retained losslessly — every file version kept;
+- [x] **FR-C10** [M] (M3): Time Machine backups retained losslessly — every file version kept;
   materialization folds snapshots into `latest/` + `versions/` + per-snapshot `.tsv` manifests.
 
 - [ ] **FR-C7** [S] (M2): Feedback loop — manual corrections compiled into few-shot examples / new

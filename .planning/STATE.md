@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-03-PLAN.md
-last_updated: "2026-07-07T13:30:00.000Z"
-last_activity: 2026-07-07 -- Completed 03-03-PLAN.md (classify verb: Tier-1 run + --coverage report; FR-C2 coverage harness + D3-12 taxonomy-fit; taxonomy v1 frozen)
+stopped_at: Completed 03-05-PLAN.md
+last_updated: "2026-07-07T14:39:04.710Z"
+last_activity: "2026-07-07 -- Completed 03-05-PLAN.md (Tier-2 orchestration: classify --tier2 runs ambiguous-tree disposition metadata-only (FR-C9) + placement of the remainder with a first-N-KB CAS excerpt (FR-C3); D3-04 upstream filter keeps sensitive/TM out of the LLM; verdicts propagate by REUSED KEEP_DOMINANCE_SQL (Q-20); input_digest over the rendered input, per-batch atomic commit (resumable), idempotent upsert, keep-default + D3-13 needs_review)"
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 36
-  completed_plans: 30
+  completed_plans: 32
   percent: 14
 ---
 
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-07-06)
 ## Current Position
 
 Phase: 3
-Plan: 9 plans, 4 complete (03-01, 03-02, 03-03, 03-04)
+Plan: 9 plans, 5 complete (03-01, 03-02, 03-03, 03-04, 03-05)
 Status: Executing
-Last activity: 2026-07-07 -- Completed 03-03-PLAN.md (classify verb: Tier-1 run + --coverage report; FR-C2 coverage harness measures placed/keep vs the >=80% bar; D3-12 taxonomy-fit flags top-level-only placements as needs_review, second-level parsed from taxonomy.md; taxonomy v1 frozen against fixture, real >=80% check deferred to end-of-phase)
+Last activity: 2026-07-07 -- Completed 03-05-PLAN.md (Tier-2 orchestration: classify --tier2 runs ambiguous-tree disposition metadata-only (FR-C9) + placement of the remainder with a first-N-KB CAS excerpt (FR-C3); D3-04 upstream filter keeps sensitive/TM out of the LLM; verdicts propagate by REUSED KEEP_DOMINANCE_SQL (Q-20); input_digest over the rendered input, per-batch atomic commit (resumable), idempotent upsert, keep-default + D3-13 needs_review)
 
-Progress: [████████░░] 78%
+Progress: [█████████░] 86%
 
 ## Performance Metrics
 
@@ -63,6 +63,7 @@ Progress: [████████░░] 78%
 | Phase 03 P02 | ~30min | 2 tasks | 5 files |
 | Phase 03 P04 | ~35min | 4 tasks | 13 files |
 | Phase 03 P03 | ~35min | 3 tasks | 7 files |
+| Phase 03 P05 | ~55min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -89,6 +90,7 @@ Recent decisions affecting current work:
 - [Phase ?]: 03-02: Tier-1 placement engine mirrors disposition/rules.py — closed NINE_BUCKETS guard, kind→bucket + Pitfall-7 path-signal doc rules, idempotent DELETE-then-UPSERT via single CatalogWriter; FR-Q4 provenance is read-only catalog aggregation
 - [Phase 3]: 03-04: NEW llm/ provider layer (NFR-11) — one config-selected Provider protocol (get_provider factory + local-only host guard, no if-model== branch); single FR-C4 schema source → pure to_gbnf/to_json_schema + zero-dep flat validator; prompt_version = stage tag + BLAKE3 over the rendered instruction block (stable across items, Pitfall 5); fenced untrusted-data block proven unsteerable (OWASP LLM01); parse→repair→single→review retry ladder reuses input_digest (never drops/duplicates); [llm]/[classify] TOML tables wired via the existing _overlay loader. Zero new deps, mock-verified.
 - [Phase ?]: 03-03: classify verb (Tier-1 run + --coverage); FR-C2 coverage harness measures placed/keep vs the >=80% bar; D3-12 taxonomy-fit flags top-level-only placements as needs_review with second-level folders parsed from taxonomy.md (never invented, D3-13); taxonomy v1 frozen against fixture, real >=80% check deferred to end-of-phase.
+- [Phase ?]: Plan 03-05: Tier-2 orchestration (classify --tier2) — D3-04 upstream filter + Q-18 packer feed the provider; ambiguous trees dispositioned metadata-only (FR-C9) and propagated by REUSED rules.KEEP_DOMINANCE_SQL (Q-20); kept remainder placed with a first-N-KB CAS excerpt (FR-C3, cas_object_path only); input_digest over the rendered input, per-batch atomic commit (resumable, approve.py pattern), idempotent ON CONFLICT upsert, keep-default + D3-13 needs_review at top-level bucket; tree verdicts keyed by tree_hash with an inert objects backfill for the FK.
 
 ### Pending Todos
 
@@ -114,6 +116,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-07-07T12:53:34.740Z
+Last session: 2026-07-07T14:38:52.356Z
 Stopped at: Completed 03-04-PLAN.md
 Resume file: None

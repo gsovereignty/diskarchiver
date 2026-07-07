@@ -142,7 +142,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Wave 4**
 
-- [ ] 03-05-PLAN.md — Tier-2 orchestration: D3-04 upstream filter + Q-18 batch packer + Q-20 tree-verdict keep-dominance + `classify --tier2` (FR-C3/C4/C5, FR-C9/C10 disposition half)
+- [x] 03-05-PLAN.md — Tier-2 orchestration: D3-04 upstream filter + Q-18 batch packer + Q-20 tree-verdict keep-dominance + `classify --tier2` (FR-C3/C4/C5, FR-C9/C10 disposition half)
 
 **Wave 5**
 
@@ -232,7 +232,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Walking Skeleton (M0) | 11/11 | Complete    | 2026-07-06 |
 | 2. Disposition, Ingest & Dedup (M1) | 0/TBD | Not started | - |
-| 3. Classification (M2) | 4/9 | In Progress|  |
+| 3. Classification (M2) | 5/9 | In Progress|  |
 | 4. Archive (M3) | 0/TBD | Not started | - |
 | 5. Photos (M4) | 0/TBD | Not started | - |
 | 6. Retirement (M5) | 0/TBD | Not started | - |
