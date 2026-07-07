@@ -16,13 +16,14 @@ Covers the four behaviors the plan pins down:
 
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
 from types import SimpleNamespace
 
 import pytest
 
 from diskarchiver.llm import LLMConfigError, get_provider
-from diskarchiver.llm.protocol import Capabilities
 from diskarchiver.llm.adapters.mock import MockProvider
+from diskarchiver.llm.protocol import Capabilities
 
 
 def _config(**llm):
@@ -36,7 +37,7 @@ def test_capabilities_defaults_are_fail_safe():
     assert caps.tokens_per_sec is None
     assert caps.vision is False
     # frozen — an accidental mutation must raise, never silently change a probe.
-    with pytest.raises(Exception):
+    with pytest.raises(FrozenInstanceError):
         caps.enforces_grammar = True  # type: ignore[misc]
 
 
