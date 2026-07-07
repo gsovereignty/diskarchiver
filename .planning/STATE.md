@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-02-PLAN.md
-last_updated: "2026-07-07T12:08:37.340Z"
-last_activity: 2026-07-07 -- Phase 03 planning complete
+stopped_at: Completed 03-04-PLAN.md
+last_updated: "2026-07-07T13:00:00.000Z"
+last_activity: 2026-07-07 -- Completed 03-04-PLAN.md (llm/ provider layer core, NFR-11)
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 36
-  completed_plans: 28
+  completed_plans: 29
   percent: 14
 ---
 
@@ -26,9 +26,9 @@ See: .planning/PROJECT.md (updated 2026-07-06)
 ## Current Position
 
 Phase: 3
-Plan: 3 of 9 (2 complete)
+Plan: 9 plans, 3 complete (03-01, 03-02, 03-04)
 Status: Executing
-Last activity: 2026-07-07 -- Completed 03-02-PLAN.md (Tier-1 placement engine + FR-Q4 provenance)
+Last activity: 2026-07-07 -- Completed 03-04-PLAN.md (llm/ provider layer core — NFR-11 Provider protocol, FR-C4 schema→GBNF/JSON-schema + validator, prompt_version, retry ladder, [llm]/[classify] config)
 
 Progress: [████████░░] 78%
 
@@ -61,6 +61,7 @@ Progress: [████████░░] 78%
 | Phase 01 P01-07 | ~20min | 3 tasks | 7 files |
 | Phase 03 P01 | ~15min | 2 tasks | 3 files |
 | Phase 03 P02 | ~30min | 2 tasks | 5 files |
+| Phase 03 P04 | ~35min | 4 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -85,6 +86,7 @@ Recent decisions affecting current work:
 - [Phase ?]: Plan 03-01: categories.yaml ported to categories.toml (D2-22/A4), loads via load_rule_pack('categories') version=1 + content_hash zero-dep; YAML null tier1 destinations become empty-string route-to-Tier-2.
 - [Phase ?]: Plan 03-01: built tests/fixtures/catalog_m1.py build_m1_catalog(path) + m1_catalog conftest fixture — deterministic catalog-side M1 corpus (14 objects, cross-drive dupes, sensitive object, backup:time-machine tree) for Phase-3 Tier-1/LLM unit tests, no real model/drive.
 - [Phase ?]: 03-02: Tier-1 placement engine mirrors disposition/rules.py — closed NINE_BUCKETS guard, kind→bucket + Pitfall-7 path-signal doc rules, idempotent DELETE-then-UPSERT via single CatalogWriter; FR-Q4 provenance is read-only catalog aggregation
+- [Phase 3]: 03-04: NEW llm/ provider layer (NFR-11) — one config-selected Provider protocol (get_provider factory + local-only host guard, no if-model== branch); single FR-C4 schema source → pure to_gbnf/to_json_schema + zero-dep flat validator; prompt_version = stage tag + BLAKE3 over the rendered instruction block (stable across items, Pitfall 5); fenced untrusted-data block proven unsteerable (OWASP LLM01); parse→repair→single→review retry ladder reuses input_digest (never drops/duplicates); [llm]/[classify] TOML tables wired via the existing _overlay loader. Zero new deps, mock-verified.
 
 ### Pending Todos
 
@@ -110,6 +112,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-07-07T12:08:37.337Z
-Stopped at: Completed 03-02-PLAN.md
+Last session: 2026-07-07T13:00:00.000Z
+Stopped at: Completed 03-04-PLAN.md
 Resume file: None

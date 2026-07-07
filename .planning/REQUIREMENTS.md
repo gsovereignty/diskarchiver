@@ -114,13 +114,13 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 - [x] **FR-C2** [M] (M2): Tier-1 deterministic rules engine (MIME/ext/EXIF/path/size/junk/sensitive/TM);
   auditable, re-runnable, every hit records the rule; target ≥80% of unique objects.
 
-- [ ] **FR-C3** [M] (M2): Tier-2 local-LLM classification for the remainder — batched, unique objects
+- [x] **FR-C3** [M] (M2): Tier-2 local-LLM classification for the remainder — batched, unique objects
   only, catalog signals + bounded content excerpts (placement stage).
 
-- [ ] **FR-C4** [M] (M2): Structured per-stage LLM outputs with confidence; below threshold → review
+- [x] **FR-C4** [M] (M2): Structured per-stage LLM outputs with confidence; below threshold → review
   queue; low-confidence dispositions default to `keep`, never a silent skip.
 
-- [ ] **FR-C5** [M] (M2): Every classification records tier, rule_id|model+prompt_version,
+- [x] **FR-C5** [M] (M2): Every classification records tier, rule_id|model+prompt_version,
   input_digest, timestamp — full auditability + re-run idempotency.
 
 - [ ] **FR-C10** [M] (M3): Time Machine backups retained losslessly — every file version kept;
@@ -228,7 +228,7 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 - [ ] **NFR-10** [M] (M1): Destination filesystem agnosticism — operate on any destination meeting the
   minimal capability set; everything beyond feature-probed, never assumed; survives wholesale relocation.
 
-- [ ] **NFR-11** [M] (M2): Pluggable **local-only** LLM provider behind one interface
+- [x] **NFR-11** [M] (M2): Pluggable **local-only** LLM provider behind one interface
   (`classify_batch`/`estimate_run`/capabilities); OpenAI-compatible + native Ollama adapters; no cloud.
 
 - [ ] **NFR-12** [M] (M6): OS portability — runs on macOS (full v1), Linux, Windows; OS-specifics
