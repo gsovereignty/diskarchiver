@@ -333,3 +333,103 @@ def test_snapshot_without_conn_still_publishes(tmp_path):
 
     assert _integrity_ok(dest / snapshot.CANONICAL_NAME)
     assert Path(result["path"]).exists()
+
+
+# ── the reusable auto-trigger entry point (02-13 wires the call SITE) ──────────
+
+
+def _last_snapshot_detail(catalog: Path) -> dict:
+    import json
+
+    conn = sqlite3.connect(f"file:{catalog}?mode=ro", uri=True)
+    try:
+        row = conn.execute(
+            "SELECT detail FROM events WHERE kind='snapshot' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    finally:
+        conn.close()
+    return json.loads(row[0]) if row and row[0] else {}
+
+
+def test_drive_ingested_trigger_publishes_and_emits(tmp_path):
+    """The exact call commands/ingest.py (02-13) makes on advance to `ingested`."""
+    catalog = tmp_path / "catalog.sqlite"
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    _make_catalog(catalog)
+
+    conn = db.connect(os.fspath(catalog))
+    migrations.apply(conn)
+    try:
+        result = snapshot.snapshot_catalog(
+            os.fspath(catalog), os.fspath(dest), trigger="drive-ingested", conn=conn
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert _integrity_ok(dest / snapshot.CANONICAL_NAME)
+    assert Path(result["path"]).exists()
+    detail = _last_snapshot_detail(catalog)
+    assert detail["trigger"] == "drive-ingested"
+
+
+# ── the manual `snapshot` command (commands/snapshot.py) ───────────────────────
+
+
+def _config_for(catalog: Path, tmp_path: Path) -> Path:
+    config = tmp_path / "diskarchiver.toml"
+    config.write_text(f'catalog_path = "{catalog}"\n')
+    return config
+
+
+def test_command_publishes_and_emits_manual_event(tmp_path):
+    from diskarchiver.commands import snapshot as cmd
+
+    catalog = tmp_path / "catalog.sqlite"
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    _make_catalog(catalog)
+    config = _config_for(catalog, tmp_path)
+
+    lines = cmd.run(os.fspath(config), os.fspath(dest))
+
+    assert any("Snapshot published" in line for line in lines)
+    assert _integrity_ok(dest / snapshot.CANONICAL_NAME)
+    detail = _last_snapshot_detail(catalog)
+    assert detail["trigger"] == "manual"
+
+
+def test_command_missing_dest_raises_clean_error(tmp_path):
+    import click
+
+    from diskarchiver.commands import snapshot as cmd
+
+    catalog = tmp_path / "catalog.sqlite"
+    _make_catalog(catalog)
+    config = _config_for(catalog, tmp_path)
+
+    with pytest.raises(click.ClickException):
+        cmd.run(os.fspath(config), None)
+    with pytest.raises(click.ClickException):
+        cmd.run(os.fspath(config), os.fspath(tmp_path / "does-not-exist"))
+
+
+def test_command_snapshot_error_becomes_clickexception(tmp_path, monkeypatch):
+    import click
+
+    from diskarchiver.commands import snapshot as cmd
+
+    catalog = tmp_path / "catalog.sqlite"
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    _make_catalog(catalog)
+    config = _config_for(catalog, tmp_path)
+
+    def _boom(*args, **kwargs):
+        raise snapshot.SnapshotError("corrupt backup")
+
+    monkeypatch.setattr(snapshot, "snapshot_catalog", _boom)
+
+    with pytest.raises(click.ClickException, match="NOT published"):
+        cmd.run(os.fspath(config), os.fspath(dest))
