@@ -44,8 +44,9 @@ def test_help_still_lists_m0_verbs() -> None:
 
 def test_stub_verb_exits_nonzero_not_implemented() -> None:
     # A stub delegator must resolve to its module and exit cleanly (non-zero) with
-    # the not-implemented message — never a raw traceback.
-    result = CliRunner().invoke(main, ["capture", "some-slug"])
+    # the not-implemented message — never a raw traceback. ``ingest`` is still a
+    # stub (``capture`` was filled by 02-12; see the NOTE below).
+    result = CliRunner().invoke(main, ["ingest"])
     assert result.exit_code != 0
     assert "not yet implemented" in result.output
 
@@ -82,10 +83,16 @@ def test_stub_verb_exits_nonzero_not_implemented() -> None:
 # ``cli.py`` delegators pass a single ``selector`` positional (``<slug>[:<dir>]``); the
 # ``--defer`` / ``--all`` verdict flags are keyword args on ``approve.run`` not yet wired
 # into ``cli.py`` (a follow-up owned by cli.py, which 02-10 does not modify).
+#
+# NOTE (02-12): ``capture`` is likewise omitted — plan 02-12 filled its ``run()``
+# body (fused scan+hash+tee+disposition, D2-10/D2-12/§11.2.4), so it is no longer a
+# not-yet-implemented stub. It remains asserted in ``--help`` above and is exercised
+# by tests/integration/test_capture_command.py. The ``cli.py`` delegator passes
+# ``run(config_path, slug)`` unchanged; the destination is resolved from the new
+# ``config.destination`` field (02-12 does not modify cli.py).
 @pytest.mark.parametrize(
     ("argv", "verb"),
     [
-        (["capture", "s"], "capture"),
         (["ingest"], "ingest"),
     ],
 )
