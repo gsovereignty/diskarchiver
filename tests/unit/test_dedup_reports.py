@@ -52,7 +52,8 @@ def _seed(catalog_path: str) -> None:
         ids: dict[str, int] = {}
         for slug in ("drive-a", "drive-b", "drive-c"):
             dev = conn.execute(
-                "INSERT INTO devices (slug, physical_desc, created_at, updated_at) VALUES (?,?,?,?)",
+                "INSERT INTO devices (slug, physical_desc, created_at, updated_at) "
+                "VALUES (?,?,?,?)",
                 (f"{slug}-dev", f"synthetic {slug}", NOW, NOW),
             ).lastrowid
             drv = conn.execute(
