@@ -71,7 +71,8 @@ def test_prompt_version_changes_when_taxonomy_edited_and_is_reproducible():
 
 
 def test_prompt_version_changes_when_exemplars_change():
-    none = pr.render_prompt("placement", _disp_item("d") | {"stage": "placement"}, [], taxonomy=_TAX)
+    place_item = _disp_item("d") | {"stage": "placement"}
+    none = pr.render_prompt("placement", place_item, [], taxonomy=_TAX)
     with_ex = pr.render_prompt(
         "placement",
         _disp_item("d") | {"stage": "placement"},
