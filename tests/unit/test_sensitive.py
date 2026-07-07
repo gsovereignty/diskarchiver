@@ -285,3 +285,259 @@ def test_degrade_missing_wordlist_returns_none(cfg, tmp_path, monkeypatch):
     p.write_text(" ".join(_ZERO_ENTROPY_VECTOR) + "\n")
     hit = _detect(p, cfg, filename="seed.txt")
     assert hit is None  # mnemonic layer degrades without the wordlists, never raises
+
+
+# --------------------------------------------------------------------------- #
+# Task 3: labelled-corpus 100% recall (G1) + secret redaction + byte ceiling
+# --------------------------------------------------------------------------- #
+
+import logging  # noqa: E402
+
+
+def _valid_bip39(n: int) -> list[str]:
+    """A checksum-valid ``n``-word BIP39 mnemonic: (n-1) 'abandon' + a checksum word."""
+    words = wordlists.load_bip39()
+    base = ["abandon"] * (n - 1)
+    for w in words:
+        if wordlists.bip39_checksum_valid(base + [w]):
+            return base + [w]
+    raise AssertionError(f"no checksum word found for length {n}")
+
+
+def _build_corpus(tmp_path) -> dict[str, dict]:
+    """Programmatically build one SYNTHETIC labelled case per D2-09 named tool.
+
+    Every artifact is synthetic — never a real key/seed/funds. Returns
+    ``{label: detect-kwargs}``; the recall test iterates so a newly added but missed
+    named tool fails the suite (Q-14 / G1 100%-recall bar).
+    """
+    bdb_magic = bytes.fromhex("00053162") + b"\x00" * 60
+    kdbx_magic = bytes.fromhex("9aa2d903") + b"\x00" * 60
+    jks_magic = bytes.fromhex("feedfeed") + b"\x00" * 60
+
+    def wf(name: str, text: str) -> str:
+        p = tmp_path / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+        return str(p)
+
+    b64 = base64.b64encode(os.urandom(48)).decode()
+    monero25 = " ".join(wordlists.load_monero()[:25])
+
+    corpus: dict[str, dict] = {
+        # Bitcoin Core / Qt
+        "bitcoin-core-wallet.dat": dict(
+            path="Backup of old PC/wallet.dat", filename="wallet.dat", header=bdb_magic
+        ),
+        "bitcoin-core-renamed": dict(
+            path="Backup of old PC/xk3.bin", filename="xk3.bin",
+            mime="application/octet-stream", header=bdb_magic,
+        ),
+        # Electrum
+        "electrum-default_wallet": dict(
+            path="stuff/default_wallet", filename="default_wallet", header=b"{"
+        ),
+        "electrum-wallets-path": dict(
+            path=wf(
+                "home/user/.electrum/wallets/main",
+                '{"seed_version":18,"keystore":{"type":"bip32"}}',
+            ),
+            filename="main", mime="application/json",
+        ),
+        # MultiBit / MultiBit HD
+        "multibit-wallet": dict(path="mb/funds.wallet", filename="funds.wallet", header=b"\x00"),
+        "multibit-key": dict(path="mb/funds.key", filename="funds.key", header=b"\x00"),
+        "multibit-hd-aes": dict(
+            path="mbhd/mbhd.wallet.aes", filename="mbhd.wallet.aes", header=b"\x00"
+        ),
+        "multibit-hd-spvchain": dict(
+            path="mbhd/mbhd.spvchain", filename="mbhd.spvchain", header=b"\x00"
+        ),
+        # Monero CLI
+        "monero-keys": dict(path="monero/main.keys", filename="main.keys", header=b"\x00"),
+        "monero-address": dict(
+            path="monero/main.address.txt", filename="main.address.txt", header=b"4A..."
+        ),
+        "monero-mnemonic": dict(
+            path=wf("monero/seed_backup.txt", monero25 + "\n"),
+            filename="seed_backup.txt",
+        ),
+        # Browser-extension wallet vaults (MetaMask / Rabby / Trust)
+        "metamask-vault": dict(
+            path=wf(
+                "Profile/Local Extension Settings/nkbihfbeogaeaoehlefnkodbefgpgknn/000005.ldb",
+                'x{"data":"AAAA","iv":"BBBB","salt":"CCCC"}x',
+            ),
+            filename="000005.ldb",
+        ),
+        "rabby-vault": dict(
+            path=wf(
+                "Profile/Local Extension Settings/acmacodkjbdgmoleebolmdjonilkdbch/000007.log",
+                'x{"data":"AAAA","iv":"BBBB","salt":"CCCC"}x',
+            ),
+            filename="000007.log",
+        ),
+        "trust-vault": dict(
+            path=wf(
+                "Profile/Local Extension Settings/egjidjbpglichdcondbcbdnbeeppgdph/000009.ldb",
+                'x{"data":"AAAA","iv":"BBBB","salt":"CCCC"}x',
+            ),
+            filename="000009.ldb",
+        ),
+        # Plaintext seeds
+        "bip39-12word": dict(
+            path=wf("seeds/twelve.txt", " ".join(_valid_bip39(12)) + "\n"),
+            filename="twelve.txt",
+        ),
+        "bip39-24word": dict(
+            path=wf("seeds/twentyfour.txt", " ".join(_valid_bip39(24)) + "\n"),
+            filename="twentyfour.txt",
+        ),
+        # Plaintext private keys
+        "wif-key": dict(
+            path=wf(
+                "keys/wif.txt",
+                "5" + "HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTHmZng" + "\n",
+            ),
+            filename="wif.txt",
+        ),
+        "evm-hex-bare": dict(
+            path=wf("keys/evm.txt", "a1" * 32 + "\n"), filename="evm.txt"
+        ),
+        "evm-hex-0x": dict(
+            path=wf("keys/evm0x.txt", "0x" + "b2" * 32 + "\n"), filename="evm0x.txt"
+        ),
+        # Key-block headers
+        "pem-private-key": dict(
+            path=wf("keys/rsa.pem", "-----BEGIN RSA PRIVATE KEY-----\nAAA\n"),
+            filename="rsa.pem",
+        ),
+        "openssh-private-key": dict(
+            path=wf("keys/id_ed25519", "-----BEGIN OPENSSH PRIVATE KEY-----\nAAA\n"),
+            filename="id_ed25519",
+        ),
+        "pgp-private-key": dict(
+            path=wf("keys/secret.asc", "-----BEGIN PGP PRIVATE KEY BLOCK-----\nAAA\n"),
+            filename="secret.asc",
+        ),
+        # Keystores by extension / magic
+        "kdbx-named": dict(path="pw/MyVault.kdbx", filename="MyVault.kdbx", header=kdbx_magic),
+        "kdbx-renamed-magic": dict(
+            path="pw/blob.bin", filename="blob.bin",
+            mime="application/octet-stream", header=kdbx_magic,
+        ),
+        "jks-magic": dict(
+            path="java/store.bin", filename="store.bin",
+            mime="application/octet-stream", header=jks_magic,
+        ),
+        # High-entropy credential file
+        "env-high-entropy": dict(
+            path=wf("app/.env", f"API_SECRET={b64}\n"), filename=".env"
+        ),
+    }
+    return corpus
+
+
+def test_labelled_corpus_full_recall_and_force_keep(cfg, tmp_path):
+    """G1 gate: EVERY D2-09 named tool is flagged sensitive AND force-kept (100%)."""
+    corpus = _build_corpus(tmp_path)
+    missed = []
+    for label, kwargs in corpus.items():
+        args = dict(kwargs)
+        path = args.pop("path")
+        hit = _detect(path, cfg, **args)
+        if hit is None:
+            missed.append(label)
+            continue
+        # force-keep proof: the sensitive bit is set regardless of prior flags.
+        assert sensitive.apply_force_keep(0) & FLAG_SENSITIVE
+        assert sensitive.apply_force_keep(0b101) & FLAG_SENSITIVE
+    assert not missed, f"sensitive detector MISSED named tools (G1 recall failure): {missed}"
+
+
+def test_secret_material_never_leaks(cfg, tmp_path, caplog):
+    """T-02.6-02: the secret appears in no log record, hit object, or exception text."""
+    sentinel = "S3CR3T_SENTINEL_bf9e2a17c0de4d11"
+    p = tmp_path / "leaky.pem"
+    p.write_text(f"-----BEGIN RSA PRIVATE KEY-----\n{sentinel}\n-----END RSA PRIVATE KEY-----\n")
+
+    seed_words = _valid_bip39(12)
+    seedfile = tmp_path / "seed.txt"
+    seedfile.write_text(" ".join(seed_words) + "\n")
+
+    with caplog.at_level(logging.DEBUG, logger="diskarchiver.disposition.sensitive"):
+        hit_pem = _detect(p, cfg, filename="leaky.pem")
+        hit_seed = _detect(seedfile, cfg, filename="seed.txt")
+
+    assert hit_pem is not None and hit_seed is not None
+
+    # The secret must not appear in the returned objects...
+    for hit in (hit_pem, hit_seed):
+        assert sentinel not in repr(hit)
+        assert sentinel not in hit.rule_id
+    joined_seed = " ".join(seed_words)
+    assert joined_seed not in repr(hit_seed)
+
+    # ...nor in any captured log record (message, formatted output, or args).
+    for rec in caplog.records:
+        text = rec.getMessage()
+        assert sentinel not in text
+        assert joined_seed not in text
+        assert sentinel not in str(rec.args)
+
+    # Only rule_id + path are logged (proves the redaction contract positively).
+    assert any("rule_id=" in r.getMessage() for r in caplog.records)
+
+
+def test_byte_ceiling_and_single_readonly_open(cfg, tmp_path):
+    """T-02.6-03: read <= max_sniff_bytes, source opened at most once in read-only mode."""
+    max_bytes = cfg["max_sniff_bytes"]
+    p = tmp_path / "big_secret_after_ceiling.txt"
+    p.write_bytes(b"x" * (max_bytes + 8192) + b"-----BEGIN RSA PRIVATE KEY-----")
+
+    read_total = 0
+    opens = 0
+    modes: list[str] = []
+
+    def counting_opener(path, mode="rb"):
+        nonlocal opens
+        opens += 1
+        modes.append(mode)
+        fh = open(path, mode)
+        real_read = fh.read
+
+        def read(n=-1):
+            nonlocal read_total
+            data = real_read(n)
+            read_total += len(data)
+            return data
+
+        fh.read = read  # type: ignore[method-assign]
+        return fh
+
+    _detect(
+        p, cfg, filename="big_secret_after_ceiling.txt",
+        header=b"", size=p.stat().st_size, opener=counting_opener,
+    )
+    assert read_total <= max_bytes
+    assert opens <= 1
+    assert all(m == "rb" for m in modes)
+
+
+def test_content_sniff_skipped_over_max_file_size(cfg, tmp_path):
+    """T-02.6-03: files over max_sniff_file_size skip the content-sniff entirely."""
+    p = tmp_path / "toobig.txt"
+    p.write_text("-----BEGIN RSA PRIVATE KEY-----")
+    opens = 0
+
+    def counting_opener(path, mode="rb"):
+        nonlocal opens
+        opens += 1
+        return open(path, mode)
+
+    hit = _detect(
+        p, cfg, filename="toobig.txt", header=b"",
+        size=cfg["max_sniff_file_size"] + 1, opener=counting_opener,
+    )
+    assert hit is None
+    assert opens == 0
