@@ -107,5 +107,109 @@ def status(ctx: click.Context, slug: str | None, json_output: bool) -> None:
     _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], slug, json_output))
 
 
+@main.command()
+@click.argument("slug")
+@click.pass_context
+def capture(ctx: click.Context, slug: str) -> None:
+    """Fused scan+stage a bound drive into the CAS in one read (FR-I1/I8, D2-10)."""
+    from .commands import capture as impl
+
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], slug))
+
+
+@main.command()
+@click.argument("slug", required=False)
+@click.option(
+    "--pending",
+    is_flag=True,
+    default=False,
+    help="Drain deferred copies queued when the destination was absent (FR-I5).",
+)
+@click.pass_context
+def ingest(ctx: click.Context, slug: str | None, pending: bool) -> None:
+    """Stage the keep set into the CAS and run Gate-1 approval (FR-I2/I5, D2-14)."""
+    from .commands import ingest as impl
+
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], slug, pending))
+
+
+@main.command(name="preflight-dest")
+@click.option(
+    "--json",
+    "json_output",
+    is_flag=True,
+    default=False,
+    help="Emit machine-readable JSON instead of the plain table (D-05).",
+)
+@click.pass_context
+def preflight_dest(ctx: click.Context, json_output: bool) -> None:
+    """Probe the runtime destination; hard-block the FATAL capability set (FR-I7, D2-20)."""
+    from .commands import preflight_dest as impl
+
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], json_output))
+
+
+@main.command()
+@click.option(
+    "--json",
+    "json_output",
+    is_flag=True,
+    default=False,
+    help="Emit machine-readable JSON instead of the plain table (D-05).",
+)
+@click.pass_context
+def dupes(ctx: click.Context, json_output: bool) -> None:
+    """Report cross-drive duplicate factor and largest duplicate groups (FR-Q2)."""
+    from .commands import dupes as impl
+
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], json_output))
+
+
+@main.command()
+@click.option(
+    "--json",
+    "json_output",
+    is_flag=True,
+    default=False,
+    help="Emit machine-readable JSON instead of the plain table (D-05).",
+)
+@click.pass_context
+def report(ctx: click.Context, json_output: bool) -> None:
+    """Report per-drive novelty and same-content/same-name views (FR-Q3)."""
+    from .commands import report as impl
+
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], json_output))
+
+
+@main.command()
+@click.argument("selector")
+@click.pass_context
+def approve(ctx: click.Context, selector: str) -> None:
+    """Approve a directory node's skip decision, cascading to its subtree (§8.6.1, D2-18)."""
+    from .commands import approve as impl
+
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], selector))
+
+
+@main.command()
+@click.argument("selector")
+@click.pass_context
+def reject(ctx: click.Context, selector: str) -> None:
+    """Reject a skip decision (retain the directory), cascading to its subtree (§8.6.1, D2-18)."""
+    from .commands import reject as impl
+
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], selector))
+
+
+@main.command()
+@click.argument("slug", required=False)
+@click.pass_context
+def snapshot(ctx: click.Context, slug: str | None) -> None:
+    """Take a safe snapshot of the live-WAL catalog (FR-I6, D2-21)."""
+    from .commands import snapshot as impl
+
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], slug))
+
+
 if __name__ == "__main__":
     main()
