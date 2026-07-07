@@ -68,6 +68,14 @@ class Config:
     pipeline: dict[str, Any] = field(
         default_factory=lambda: copy.deepcopy(_DEFAULT_PIPELINE)
     )
+    #: Tier-2 LLM provider selection + endpoint (NFR-11). Loaded from the ``[llm]``
+    #: TOML table via the same ``_overlay`` merge ``pipeline`` uses. Baked default
+    #: is empty: the real defaults live in the rule packs / pilot-tuned config, and
+    #: ``get_provider`` reads ``config.llm['provider']`` from here.
+    llm: dict[str, Any] = field(default_factory=dict)
+    #: Tier-2 classification tuning (placement excerpt size, D3-11 thresholds).
+    #: Loaded from the ``[classify]`` TOML table via the same ``_overlay`` merge.
+    classify: dict[str, Any] = field(default_factory=dict)
 
 
 def _overlay(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -196,5 +204,11 @@ def load(path: str | None = None) -> Config:
             cfg.health_profiles = _overlay(cfg.health_profiles, data["health_profiles"])
         if isinstance(data.get("pipeline"), dict):
             cfg.pipeline = _overlay(cfg.pipeline, data["pipeline"])
+        # The [llm] / [classify] tables ride the SAME single loader + _overlay
+        # merge as pipeline — no parallel parsing path, no second whitelist.
+        if isinstance(data.get("llm"), dict):
+            cfg.llm = _overlay(cfg.llm, data["llm"])
+        if isinstance(data.get("classify"), dict):
+            cfg.classify = _overlay(cfg.classify, data["classify"])
 
     return cfg
