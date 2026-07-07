@@ -84,7 +84,6 @@ def _seed_known_profile(conn) -> dict[str, int]:
                 NOW,
                 NOW,
                 digest,
-                0,
             ),
         )
     # objects mirrors the distinct catalog content (realism; reports derive from views).
