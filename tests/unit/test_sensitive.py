@@ -18,8 +18,11 @@ programmatically from public data):
 
 from __future__ import annotations
 
+import pytest
+
 from diskarchiver import config
-from diskarchiver.disposition import wordlists
+from diskarchiver.disposition import sensitive, wordlists
+from diskarchiver.scan.walk import FLAG_SENSITIVE
 
 # The canonical BIP-0039 zero-entropy reference vector: eleven lowest-index words
 # ("abandon", index 0) followed by the checksum word ("about", index 3). This is the
@@ -30,6 +33,28 @@ _ZERO_ENTROPY_VECTOR = ["abandon"] * 11 + ["about"]
 def _sensitive_pack() -> dict:
     """Load the shipped sensitive rule pack's ``[sensitive]`` section (02-02 loader)."""
     return config.load_rule_pack("sensitive").sections["sensitive"]
+
+
+@pytest.fixture
+def cfg() -> dict:
+    return _sensitive_pack()
+
+
+def _detect(path, cfg, *, filename=None, mime="text/plain", header=b"", size=None, opener=open):
+    """Convenience wrapper over detect_sensitive for the synthetic corpus."""
+    import os
+
+    fname = filename if filename is not None else os.path.basename(str(path))
+    sz = size if size is not None else (len(header) or 1)
+    return sensitive.detect_sensitive(
+        str(path),
+        filename=fname,
+        mime=mime,
+        header_bytes=header,
+        size=sz,
+        config=cfg,
+        opener=opener,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -87,3 +112,176 @@ def test_config_sensitive_covers_named_tool_patterns():
     # bounded-sniff knobs present for the byte-ceiling contract
     assert sections["max_sniff_bytes"] == 65536
     assert sections["max_sniff_file_size"] == 1048576
+
+
+# --------------------------------------------------------------------------- #
+# Task 2: per-layer detection + force-keep helper + graceful degrade
+# --------------------------------------------------------------------------- #
+
+import base64  # noqa: E402  (grouped with the Task-2 fixtures it supports)
+import os  # noqa: E402
+
+
+def test_force_keep_sets_flag_and_objects_sensitive():
+    assert sensitive.apply_force_keep(0) == FLAG_SENSITIVE
+    assert sensitive.apply_force_keep(0b1) == (0b1 | FLAG_SENSITIVE)
+    assert sensitive.OBJECTS_SENSITIVE == 1
+
+
+def test_layer_filename_wallet_dat(cfg):
+    hit = _detect("some/dir/wallet.dat", cfg, header=b"\x00" * 8)
+    assert hit is not None and hit.layer == "filename"
+
+
+def test_layer_path_electrum_wallets(cfg):
+    hit = _detect("home/user/.electrum/wallets/default_wallet", cfg)
+    assert hit is not None
+    assert hit.layer in ("filename", "path")
+
+
+def test_magic_renamed_wallet_berkeley_db(cfg):
+    # A wallet.dat renamed to a random name is still Berkeley DB on disk.
+    header = bytes.fromhex("00053162") + b"\x00" * 60
+    hit = _detect(
+        "backup/random_name.bin", cfg, filename="random_name.bin",
+        mime="application/octet-stream", header=header,
+    )
+    assert hit is not None and hit.rule_id == "magic:berkeley-db"
+
+
+def test_magic_kdbx_renamed(cfg):
+    header = bytes.fromhex("9aa2d903") + b"\x00" * 60
+    hit = _detect("x/notes.bin", cfg, filename="notes.bin",
+                  mime="application/octet-stream", header=header)
+    assert hit is not None and hit.rule_id == "magic:kdbx"
+
+
+def test_layer_regex_pem_private_key(cfg, tmp_path):
+    p = tmp_path / "id_backup.pem"
+    p.write_text("-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIB...\n-----END RSA PRIVATE KEY-----\n")
+    hit = _detect(p, cfg, filename="id_backup.pem")
+    assert hit is not None and hit.rule_id == "regex:pem-private-key"
+
+
+def test_layer_regex_eth_keystore(cfg, tmp_path):
+    p = tmp_path / "keystore.json"
+    p.write_text('{"version":3,"crypto":{"ciphertext":"deadbeef","cipher":"aes","kdf":"scrypt"}}')
+    hit = _detect(p, cfg, filename="keystore.json", mime="application/json")
+    assert hit is not None and hit.rule_id == "regex:eth-keystore"
+
+
+def test_layer_regex_evm_hex_key(cfg, tmp_path):
+    p = tmp_path / "priv.txt"
+    p.write_text("privkey = " + "a1" * 32 + "\n")  # 64 hex chars, synthetic
+    hit = _detect(p, cfg, filename="priv.txt")
+    assert hit is not None and hit.rule_id == "regex:evm-hex-key"
+
+
+def test_layer_regex_wif_key(cfg, tmp_path):
+    p = tmp_path / "wif.txt"
+    # Synthetic WIF-shaped base58 token (51 chars total, leading 5) — NOT a real key.
+    token = "5" + "HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTHmZng"  # 1 + 50 base58 chars
+    assert len(token) == 51
+    p.write_text(f"key: {token}\n")
+    hit = _detect(p, cfg, filename="wif.txt")
+    assert hit is not None and hit.rule_id == "regex:wif-key"
+
+
+def test_layer_entropy_high_entropy_token(cfg, tmp_path):
+    # A credential file whose NAME does not match the filename layer, so the content
+    # entropy layer is exercised directly on a high-entropy base64 secret.
+    p = tmp_path / "credentials.txt"
+    token = base64.b64encode(os.urandom(48)).decode()  # high-entropy synthetic secret
+    p.write_text(f"API_SECRET={token}\n")
+    hit = _detect(p, cfg, filename="credentials.txt")
+    assert hit is not None and hit.layer == "entropy"
+
+
+def test_layer_mnemonic_bip39(cfg, tmp_path):
+    p = tmp_path / "seed.txt"
+    p.write_text(" ".join(_ZERO_ENTROPY_VECTOR) + "\n")
+    hit = _detect(p, cfg, filename="seed.txt")
+    assert hit is not None and hit.rule_id == "mnemonic:bip39"
+    assert hit.confidence == "high"  # canonical vector is checksum-valid
+
+
+def test_layer_mnemonic_monero(cfg, tmp_path):
+    words = list(wordlists.load_monero()[:25])
+    p = tmp_path / "monero_seed.txt"
+    p.write_text(" ".join(words) + "\n")
+    hit = _detect(p, cfg, filename="monero_seed.txt")
+    assert hit is not None and hit.rule_id == "mnemonic:monero"
+
+
+def test_layer_extension_vault_ldb(cfg, tmp_path):
+    ext_dir = tmp_path / "nkbihfbeogaeaoehlefnkodbefgpgknn"
+    ext_dir.mkdir()
+    p = ext_dir / "000005.ldb"
+    p.write_text('junk{"data":"AAAA","iv":"BBBB","salt":"CCCC"}junk')
+    hit = _detect(
+        "Profile/Local Extension Settings/nkbihfbeogaeaoehlefnkodbefgpgknn/000005.ldb",
+        cfg, filename="000005.ldb",
+    )
+    assert hit is not None  # path glob or extension-vault content layer
+
+
+def test_sniff_respects_byte_ceiling(cfg, tmp_path):
+    max_bytes = cfg["max_sniff_bytes"]
+    p = tmp_path / "big.txt"
+    # Secret sits AFTER the ceiling — must not be read.
+    p.write_bytes(b"x" * (max_bytes + 4096) + b"-----BEGIN RSA PRIVATE KEY-----")
+
+    read_total = 0
+    opens = 0
+    modes: list[str] = []
+
+    def counting_opener(path, mode="rb"):
+        nonlocal opens
+        opens += 1
+        modes.append(mode)
+        fh = open(path, mode)
+        real_read = fh.read
+
+        def read(n=-1):
+            nonlocal read_total
+            data = real_read(n)
+            read_total += len(data)
+            return data
+
+        fh.read = read  # type: ignore[method-assign]
+        return fh
+
+    _detect(p, cfg, filename="big.txt", header=b"", size=p.stat().st_size, opener=counting_opener)
+    assert read_total <= max_bytes
+    assert opens == 1
+    assert modes == ["rb"]
+
+
+def test_sniff_skips_oversize_file(cfg, tmp_path):
+    p = tmp_path / "huge.txt"
+    p.write_text("-----BEGIN RSA PRIVATE KEY-----")
+    opens = 0
+
+    def counting_opener(path, mode="rb"):
+        nonlocal opens
+        opens += 1
+        return open(path, mode)
+
+    size = cfg["max_sniff_file_size"] + 1
+    hit = _detect(p, cfg, filename="huge.txt", header=b"", size=size, opener=counting_opener)
+    assert hit is None  # content-sniff skipped for oversize files
+    assert opens == 0  # source never opened
+
+
+def test_degrade_unreadable_path_returns_none(cfg):
+    hit = _detect("nope/missing.txt", cfg, filename="missing.txt", header=b"", size=100)
+    assert hit is None  # opener(open) raises OSError internally → degrade, no raise
+
+
+def test_degrade_missing_wordlist_returns_none(cfg, tmp_path, monkeypatch):
+    monkeypatch.setattr(sensitive, "BIP39_INDEX", {})
+    monkeypatch.setattr(sensitive, "MONERO_WORDS", frozenset())
+    p = tmp_path / "seed.txt"
+    p.write_text(" ".join(_ZERO_ENTROPY_VECTOR) + "\n")
+    hit = _detect(p, cfg, filename="seed.txt")
+    assert hit is None  # mnemonic layer degrades without the wordlists, never raises
