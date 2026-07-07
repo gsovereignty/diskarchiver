@@ -198,6 +198,27 @@ def mock_preflight_platform():
 
 
 @pytest.fixture
+def m1_catalog(tmp_path: Path):
+    """Yield a freshly built, deterministic synthetic M1 catalog (Phase 3 / M2).
+
+    Wraps ``fixtures.catalog_m1.build_m1_catalog`` — a fully-migrated catalog
+    populated with the M1-shape corpus (objects/files/tree_instances/disposition
+    classifications) including the two D3-04 force-override populations (a
+    ``sensitive`` object and a ``backup:time-machine`` tree with a member). The
+    factory is imported lazily (mirrors ``tmp_catalog``/``multi_drive_catalog``)
+    so merely defining this fixture never affects collection. Closes the
+    connection on teardown.
+    """
+    from fixtures.catalog_m1 import build_m1_catalog
+
+    conn = build_m1_catalog(os.fspath(tmp_path / "m1_catalog.sqlite"))
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+@pytest.fixture
 def multi_drive_catalog(tmp_catalog, tmp_path: Path):
     """Build and yield the synthetic multi-drive corpus over ``tmp_catalog``.
 
