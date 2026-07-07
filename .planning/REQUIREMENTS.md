@@ -97,11 +97,11 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 
 ### Deduplication & catalog queries (FR-Q)
 
-- [ ] **FR-Q1** [M] (M1): Unique objects + their full location sets are first-class queryable entities.
-- [ ] **FR-Q2** [M] (M1): `dupes` reporting — duplicate factor overall/per-drive; largest groups;
+- [x] **FR-Q1** [M] (M1): Unique objects + their full location sets are first-class queryable entities.
+- [x] **FR-Q2** [M] (M1): `dupes` reporting — duplicate factor overall/per-drive; largest groups;
   per-drive novelty.
 
-- [ ] **FR-Q3** [M] (M1): Same-content-different-name and same-name-different-content reports (SQL views).
+- [x] **FR-Q3** [M] (M1): Same-content-different-name and same-name-different-content reports (SQL views).
 - [ ] **FR-Q4** [S] (M2): Path-provenance aggregation per object (ranked directory names) as a
   classification input signal.
 
