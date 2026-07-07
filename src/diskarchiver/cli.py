@@ -144,9 +144,20 @@ def ingest(ctx: click.Context, slug: str | None, pending: bool) -> None:
 @click.pass_context
 def preflight_dest(ctx: click.Context, json_output: bool) -> None:
     """Probe the runtime destination; hard-block the FATAL capability set (FR-I7, D2-20)."""
+    from . import config as config_mod
     from .commands import preflight_dest as impl
 
-    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], json_output))
+    config_path = ctx.obj[CONFIG_OBJ_KEY]
+    # Resolve the runtime destination from config (DD-9); preflight REQUIRES one —
+    # its whole job is to gate that destination, so an unconfigured dest is a clean
+    # user error, never a crash (FR-I8).
+    dest = config_mod.load(config_path).destination
+    if dest is None:
+        raise click.ClickException(
+            "no destination configured — set 'destination' in diskarchiver.toml "
+            "before running preflight-dest (FR-I8)."
+        )
+    _echo(impl.run(config_path, dest, json_output))
 
 
 @main.command()
@@ -166,6 +177,7 @@ def dupes(ctx: click.Context, json_output: bool) -> None:
 
 
 @main.command()
+@click.argument("kind")
 @click.option(
     "--json",
     "json_output",
@@ -174,11 +186,15 @@ def dupes(ctx: click.Context, json_output: bool) -> None:
     help="Emit machine-readable JSON instead of the plain table (D-05).",
 )
 @click.pass_context
-def report(ctx: click.Context, json_output: bool) -> None:
-    """Report per-drive novelty and same-content/same-name views (FR-Q3)."""
+def report(ctx: click.Context, kind: str, json_output: bool) -> None:
+    """Report object location sets (FR-Q1) or same-content/same-name drift (FR-Q3).
+
+    KIND is one of: objects | locations | same-content | same-name. An unknown
+    kind exits cleanly (never a traceback, T-02-14-04).
+    """
     from .commands import report as impl
 
-    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], json_output))
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], kind, json_output))
 
 
 @main.command()

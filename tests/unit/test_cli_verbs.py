@@ -9,9 +9,15 @@ without depending on any downstream implementation.
 
 from __future__ import annotations
 
+import json
+import os
+
+import pytest
 from click.testing import CliRunner
 
+from diskarchiver.catalog import db, migrations
 from diskarchiver.cli import main
+from diskarchiver.platform.base import DestinationCapabilities
 
 _NEW_VERBS = [
     "capture",
@@ -51,13 +57,12 @@ def test_ingest_no_slug_no_pending_exits_cleanly() -> None:
     assert "ingest requires a <slug>" in result.output
 
 
-# NOTE (02-08): ``preflight-dest`` is intentionally omitted here — plan 02-08 filled
-# its ``run()`` body, so it is no longer a not-yet-implemented stub. It remains
-# asserted in ``--help`` above. Its ``cli.py`` delegator still passes no ``dest``
-# (SPEC §11 shows a config-derived destination and ``config.Config`` has no
-# ``destination`` field yet); wiring the CLI to supply ``dest`` is a follow-up that
-# lands with the config.destination field. ``run(config_path, dest, json_output)``
-# is fully exercised by tests/integration/test_preflight_dest.py.
+# NOTE (02-08): ``preflight-dest``'s ``run()`` body was filled by plan 02-08 and its
+# ``cli.py`` delegator is now wired to resolve ``dest`` from ``config.destination``
+# (the field landed in 02-12). End-to-end invocation is asserted below by
+# ``test_preflight_dest_invokes_end_to_end`` /
+# ``test_preflight_dest_no_destination_configured``; full capability-verdict behavior
+# lives in tests/integration/test_preflight_dest.py.
 #
 # NOTE (02-11): ``snapshot`` is likewise omitted — plan 02-11 filled its ``run()``
 # body (FR-I6/NFR-5 crash-safe catalog snapshot), so it is no longer a
@@ -67,14 +72,12 @@ def test_ingest_no_slug_no_pending_exits_cleanly() -> None:
 # ``snapshot`` with no destination now raises a clean ClickException rather than the
 # stub message. ``run(config_path, dest, keep)`` is fully exercised by
 # tests/unit/test_snapshot.py.
-# NOTE (02-14): ``dupes`` and ``report`` are likewise omitted — plan 02-14 filled both
-# ``run()`` bodies (FR-Q1/Q2/Q3), so neither is a not-yet-implemented stub any longer.
-# Both remain asserted in ``--help`` above and are exercised by
-# tests/unit/test_dedup_reports.py. ``dupes`` is fully CLI-wired
-# (``run(config, json_output)``). ``report`` takes a ``kind`` argument
-# (``run(config, kind, json_output)``); the 02-02 ``cli.py`` ``report`` delegator does
-# NOT yet pass a ``kind`` — supplying it from the CLI is a follow-up owned by cli.py
-# (02-02). 02-14 does not modify cli.py.
+# NOTE (02-14): ``dupes`` and ``report`` ``run()`` bodies were filled by plan 02-14
+# (FR-Q1/Q2/Q3). ``dupes`` is CLI-wired ``run(config, json_output)``. ``report`` takes a
+# ``kind`` argument ``run(config, kind, json_output)`` and its ``cli.py`` delegator now
+# passes ``kind`` through as a positional argument — proven end-to-end below by
+# ``test_report_invokes_end_to_end`` / ``test_report_unknown_kind_exits_cleanly``. Full
+# report content lives in tests/unit/test_dedup_reports.py.
 #
 # NOTE (02-10): ``approve`` and ``reject`` are likewise omitted — plan 02-10 filled both
 # ``run()`` bodies (Gate-1 skip-manifest approve/reject/defer, D2-18/§8.6.1), so neither
@@ -98,3 +101,103 @@ def test_ingest_no_slug_no_pending_exits_cleanly() -> None:
 # ``test_ingest_no_slug_no_pending_exits_cleanly``; the full behavior is exercised by
 # tests/integration/test_ingest.py + tests/chaos/test_ingest_resume.py. Every Phase-2
 # verb stub is now implemented, so the not-yet-implemented parametrization is retired.
+
+
+# ── End-to-end delegator wiring (regression guards, not just --help) ─────────────
+#
+# These invoke the verbs through the real click delegator so a signature mismatch in
+# ``cli.py`` (the class of bug that shipped: ``report`` never passing ``kind`` and
+# ``preflight-dest`` never resolving ``dest``) is a hard test failure, not a runtime
+# crash. ``--help`` alone can never catch a bad ``impl.run(...)`` call.
+
+
+def _write_config(tmp_path, *, destination: str | None = None) -> str:
+    """Write a diskarchiver.toml into ``tmp_path`` and return its path."""
+    catalog = tmp_path / "catalog.sqlite"
+    lines = [f'catalog_path = "{catalog.as_posix()}"']
+    if destination is not None:
+        lines.append(f'destination = "{destination}"')
+    cfg_path = tmp_path / "diskarchiver.toml"
+    cfg_path.write_text("\n".join(lines) + "\n")
+    # Materialize the catalog so read-only report paths have a migrated DB to open.
+    conn = db.connect(os.fspath(catalog))
+    migrations.apply(conn)
+    conn.close()
+    return os.fspath(cfg_path)
+
+
+def _healthy_caps() -> DestinationCapabilities:
+    return DestinationCapabilities(
+        same_filesystem=True,
+        basic_rw=True,
+        free_bytes=512 * 1024 * 1024 * 1024,
+        birthtime_settable=True,
+        case_sensitive=True,
+        mtime_granularity_s=1e-9,
+        max_component_bytes=255,
+        max_path_bytes=4096,
+        filename_ok=True,
+        small_files_per_s=1000.0,
+        probe_errors=(),
+    )
+
+
+class _FakePlatform:
+    def probe_destination(self, dest_root):  # noqa: ARG002 - verdict is knob-driven
+        return _healthy_caps()
+
+
+def test_preflight_dest_invokes_end_to_end(tmp_path, monkeypatch) -> None:
+    # Regression: the delegator must resolve ``dest`` from ``config.destination`` and
+    # pass ``run(config_path, dest, json_output)``. Previously it called
+    # ``run(config_path, json_output)`` — a crash the --help test could never catch.
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    cfg = _write_config(tmp_path, destination=os.fspath(dest))
+    monkeypatch.setattr(
+        "diskarchiver.commands.resolve_platform", lambda: _FakePlatform()
+    )
+
+    result = CliRunner().invoke(main, ["--config", cfg, "preflight-dest", "--json"])
+    assert result.exit_code == 0, result.output
+    detail = json.loads(result.output.strip().splitlines()[-1])
+    assert detail["verdict"] == "pass"
+    assert detail["same_filesystem"] is True
+
+
+def test_preflight_dest_no_destination_configured(tmp_path) -> None:
+    # No ``destination`` in config → a clean ClickException, never a traceback.
+    cfg = _write_config(tmp_path, destination=None)
+    result = CliRunner().invoke(main, ["--config", cfg, "preflight-dest"])
+    assert result.exit_code != 0
+    assert "no destination configured" in result.output
+    assert "Traceback" not in result.output
+
+
+@pytest.mark.parametrize("kind", ["objects", "locations", "same-content", "same-name"])
+def test_report_invokes_end_to_end(tmp_path, kind) -> None:
+    # Regression: the delegator must pass ``kind`` through as a positional argument.
+    # Previously it called ``run(config_path, json_output)`` with no ``kind`` — a crash.
+    cfg = _write_config(tmp_path)
+    result = CliRunner().invoke(main, ["--config", cfg, "report", kind, "--json"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output.strip().splitlines()[-1])
+    assert payload["kind"] == kind
+    assert payload["rows"] == []  # empty catalog → empty, but wiring proven
+
+
+def test_report_requires_kind_argument() -> None:
+    # ``kind`` is a required positional — omitting it is a clean click usage error.
+    result = CliRunner().invoke(main, ["report"])
+    assert result.exit_code != 0
+    assert "Traceback" not in result.output
+
+
+def test_report_unknown_kind_exits_cleanly(tmp_path) -> None:
+    # An unknown kind flows through to report.run's allow-list guard (T-02-14-04):
+    # a clean ClickException, never a traceback.
+    cfg = _write_config(tmp_path)
+    result = CliRunner().invoke(main, ["--config", cfg, "report", "bogus"])
+    assert result.exit_code != 0
+    assert "unknown report" in result.output
+    assert "Traceback" not in result.output
