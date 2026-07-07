@@ -10,13 +10,20 @@ group). Explicit keys in the file overlay the baked defaults.
 from __future__ import annotations
 
 import copy
+import io
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import blake3
+
 DEFAULT_CONFIG_FILENAME = "diskarchiver.toml"
 DEFAULT_CATALOG_PATH = "catalog.sqlite"
+
+#: Directory holding the shipped rule packs (``config/<name>.toml``), anchored at
+#: the repo root so the loader finds them regardless of the process cwd (D2-22).
+_DEFAULT_RULE_PACK_DIR = Path(__file__).resolve().parents[2] / "config"
 
 _MIB = 1024 * 1024
 
@@ -68,6 +75,96 @@ def _overlay(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
         else:
             result[key] = value
     return result
+
+
+class RulePackError(Exception):
+    """A rule pack could not be loaded (missing, unreadable, or malformed).
+
+    Rule packs (junk/bundles, FR-S6/FR-S7) are load-bearing correctness inputs:
+    a silent empty junk pack would stage garbage and a silent empty bundle pack
+    would defeat FR-S7 atomicity. The loader therefore **fails closed** (T-02-01)
+    — it raises this rather than ever returning an empty ``sections`` dict. This
+    is the deliberate inverse of the graceful-degrade posture used for optional
+    platform capability probes.
+    """
+
+
+@dataclass(frozen=True)
+class RulePack:
+    """A parsed, versioned rule pack.
+
+    ``version`` (from the pack's top-level ``version`` key, default 0) and
+    ``content_hash`` (a stable BLAKE3 hex digest of the raw file bytes) let
+    disposition consumers record exactly which rule revision was applied into
+    the catalog. ``sections`` holds every remaining top-level table/array.
+    """
+
+    name: str
+    version: int
+    content_hash: str
+    sections: dict[str, Any]
+
+
+def _parse_pack_bytes(name: str, path: Path) -> dict[str, Any]:
+    """Read + parse a TOML pack, re-raising every failure as ``RulePackError``.
+
+    Fail-closed (T-02-01): ``FileNotFoundError`` / ``tomllib.TOMLDecodeError`` /
+    ``OSError`` are wrapped, never swallowed into an empty dict.
+    """
+    try:
+        raw = path.read_bytes()
+        data = tomllib.load(io.BytesIO(raw))
+    except FileNotFoundError as exc:
+        raise RulePackError(f"rule pack '{name}' not found at {path}") from exc
+    except tomllib.TOMLDecodeError as exc:
+        raise RulePackError(f"rule pack '{name}' at {path} is malformed TOML: {exc}") from exc
+    except OSError as exc:
+        raise RulePackError(f"rule pack '{name}' at {path} is unreadable: {exc}") from exc
+    # Attach the raw bytes so the caller can hash them without a second read.
+    data["__raw_bytes__"] = raw
+    return data
+
+
+def load_rule_pack(
+    name: str,
+    *,
+    config_dir: Path | None = None,
+    overlay_path: Path | None = None,
+) -> RulePack:
+    """Load a versioned rule pack ``<config_dir>/<name>.toml`` (D2-22, FR-S6/S7).
+
+    Mirrors :func:`load`/:func:`_overlay`: the shipped pack is parsed via stdlib
+    ``tomllib`` and, if ``overlay_path`` exists, a user overlay is deep-merged over
+    it (override keys replace base keys per section). Surfaces ``version`` (default
+    0) and a stable BLAKE3 ``content_hash`` of the raw shipped bytes for catalog
+    versioning.
+
+    **Fails closed (T-02-01):** a missing or malformed pack raises
+    :class:`RulePackError`; the loader NEVER returns an empty ``sections`` dict.
+    """
+    base_dir = _DEFAULT_RULE_PACK_DIR if config_dir is None else Path(config_dir)
+    pack_path = base_dir / f"{name}.toml"
+
+    data = _parse_pack_bytes(name, pack_path)
+    raw = data.pop("__raw_bytes__")
+    content_hash = blake3.blake3(raw).hexdigest()
+    version = int(data.pop("version", 0))
+    sections: dict[str, Any] = data
+
+    if overlay_path is not None:
+        overlay = Path(overlay_path)
+        if overlay.is_file():
+            overlay_data = _parse_pack_bytes(f"{name} overlay", overlay)
+            overlay_data.pop("__raw_bytes__", None)
+            overlay_data.pop("version", None)
+            sections = _overlay(sections, overlay_data)
+
+    return RulePack(
+        name=name,
+        version=version,
+        content_hash=content_hash,
+        sections=sections,
+    )
 
 
 def load(path: str | None = None) -> Config:
