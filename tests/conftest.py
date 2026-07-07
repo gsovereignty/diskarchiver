@@ -125,3 +125,87 @@ def tmp_catalog(tmp_path: Path):
         yield conn
     finally:
         conn.close()
+
+
+# ── Phase 2 (M1) integration-test fixtures ────────────────────────────────────
+# Additive to the M0 fixtures above; they wire the shared corpora + destination
+# harness every disposition/CAS/dedup/ingest plan consumes. All writes stay
+# strictly under pytest tmp directories (threat register T-02.3-01).
+
+
+@pytest.fixture
+def cas_dest(tmp_path: Path) -> Path:
+    """A single-filesystem CAS/ingest destination root under ``tmp_path``.
+
+    Creates ``dest/`` with ``staging/``, ``INGEST/``, and ``archive/`` subdirs
+    on one filesystem by construction (they share ``tmp_path``), so
+    materialization is an atomic rename, never a second copy (DD-3 / FR-I8).
+    This is the CAS/ingest target for the 02-08/09/13 integration tests.
+    """
+    dest = tmp_path / "dest"
+    for sub in ("staging", "INGEST", "archive"):
+        (dest / sub).mkdir(parents=True, exist_ok=True)
+    return dest
+
+
+@pytest.fixture
+def mock_preflight_platform():
+    """Factory yielding a duck-typed Platform whose destination capability probe
+    returns a controllable verdict set, so ``preflight-dest`` tests (02-13) need
+    no real volume.
+
+    The returned object exposes ``probe_destination(dest)`` → a report namespace
+    carrying the D2-20 FATAL capability set (cross-directory atomic rename / no
+    EXDEV, basic create/rename/delete, free-space reporting) plus the degrade
+    signals (birthtime settability, case-sensitivity, mtime granularity,
+    path-length). ``report.fatal_capable`` is the hard-block verdict;
+    ``report.degraded`` lists the warn-and-degrade capabilities.
+
+    Knobs (parametrizable, per the "factory not fixed object" contract):
+      * ``force_exdev=True`` — cross-dir atomic rename fails ⇒ ``fatal_capable``
+        is ``False`` (the FR-I8 hard block).
+      * ``force_degrade=True`` — the degrade capabilities regress; ``fatal_capable``
+        stays ``True`` but ``degraded`` is non-empty (warn-and-continue).
+    """
+
+    def make(*, force_exdev: bool = False, force_degrade: bool = False):
+        degraded: list[str] = []
+        if force_degrade:
+            degraded = ["birthtime", "case-sensitivity", "mtime-granularity", "path-length"]
+
+        report = types.SimpleNamespace(
+            cross_dir_atomic_rename=not force_exdev,
+            create_rename_delete=True,
+            free_bytes=512 * 1024 * 1024 * 1024,
+            birthtime_settable=not force_degrade,
+            case_sensitive=force_degrade,  # APFS default is case-INSENSITIVE (D2-19)
+            mtime_granularity_s=1.0 if force_degrade else 0.001,
+            max_path_length=255 if force_degrade else 1024,
+            degraded=degraded,
+        )
+        report.fatal_capable = (
+            report.cross_dir_atomic_rename
+            and report.create_rename_delete
+            and report.free_bytes is not None
+        )
+
+        def probe_destination(dest):  # noqa: ARG001 — verdict is knob-driven, not path-driven
+            return report
+
+        return types.SimpleNamespace(probe_destination=probe_destination)
+
+    return make
+
+
+@pytest.fixture
+def multi_drive_catalog(tmp_catalog, tmp_path: Path):
+    """Build and yield the synthetic multi-drive corpus over ``tmp_catalog``.
+
+    ``tmp_catalog`` already has migration 002 (objects/tree_instances/…) applied,
+    so the generator can populate ``objects`` from the ``files`` hashes. Imports
+    the generator lazily (mirrors ``tmp_catalog``) so merely defining this
+    fixture never affects collection.
+    """
+    from fixtures.multi_drive import generate_multi_drive
+
+    return generate_multi_drive(tmp_catalog, tmp_path)
