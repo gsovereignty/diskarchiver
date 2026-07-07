@@ -83,7 +83,8 @@ def test_place_guard_rejects_a_non_bucket() -> None:
 
 # ── pure per-object classification + deterministic precedence ───────────────────
 def test_kind_rule_places_executables_to_library_software() -> None:
-    result = pr.classify_object("executables_installers", {"software"}, _categories()["tier1_category_map"])
+    tier1 = _categories()["tier1_category_map"]
+    result = pr.classify_object("executables_installers", {"software"}, tier1)
     assert result == ("rule:tier1:executables_installers", "library/software")
 
 
