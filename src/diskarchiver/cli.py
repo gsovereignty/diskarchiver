@@ -177,6 +177,36 @@ def dupes(ctx: click.Context, json_output: bool) -> None:
 
 
 @main.command()
+@click.option(
+    "--tokens-per-sec",
+    "tokens_per_sec",
+    type=float,
+    default=None,
+    help="Use this MEASURED provider throughput instead of probing (pilot planning "
+    "before a runtime is installed). [FR-C8]",
+)
+@click.option(
+    "--json",
+    "json_output",
+    is_flag=True,
+    default=False,
+    help="Emit machine-readable JSON instead of the plain table (D-05).",
+)
+@click.pass_context
+def estimate(ctx: click.Context, tokens_per_sec: float | None, json_output: bool) -> None:
+    """Project the Tier-2 run's wall-clock vs the NFR-7 ceiling; hard-cap it (FR-C8)."""
+    from .commands import estimate as impl
+
+    _echo(
+        impl.run(
+            ctx.obj[CONFIG_OBJ_KEY],
+            tokens_per_sec=tokens_per_sec,
+            json_output=json_output,
+        )
+    )
+
+
+@main.command()
 @click.argument("kind")
 @click.option(
     "--json",
