@@ -91,7 +91,8 @@ def test_record_decision_one_active_row_after_redecide(tmp_catalog: sqlite3.Conn
     )
     tmp_catalog.commit()
     (active,) = tmp_catalog.execute(
-        "SELECT COUNT(*) FROM dir_decisions WHERE drive_id=? AND dir='Backup' AND status='approved'",
+        "SELECT COUNT(*) FROM dir_decisions "
+        "WHERE drive_id=? AND dir='Backup' AND status='approved'",
         (drive,),
     ).fetchone()
     assert active == 1
