@@ -1,0 +1,111 @@
+# sensitive.toml — v0 seed (FR-S11, D2-09). The single most G1-critical rule pack.
+# A hit force-keeps the file (objects.sensitive=1 + files.flags|=FLAG_SENSITIVE): a wallet,
+# seed phrase, or private key is NEVER silently skipped and lost at drive retirement (G1).
+# Posture: RECALL-FIRST / over-flag (D2-06) — a false positive costs one extra file under
+# sensitive/; a false negative permanently loses a user's funds. Patterns are broad on purpose.
+# Sources: SPEC §8.2 seed + the user's named tooling (D2-09). Format: TOML-native rule pack
+# (D2-22), loaded via config.load_rule_pack using stdlib tomllib. Secrets NEVER logged (D2-07).
+
+version = 0
+
+[sensitive]
+# Bounded content-sniff discipline (D2-07, T-02.6-03). The sniff reads at most
+# max_sniff_bytes of leading content, and ONLY for files at or below max_sniff_file_size —
+# seeds/keys/vault fragments live in tiny files, so a size ceiling bounds read cost.
+max_sniff_bytes = 65536          # 64 KiB hard ceiling on bytes read per file
+max_sniff_file_size = 1048576    # 1 MiB — larger files skip the content-sniff entirely
+
+[sensitive.sniff_types]
+# The type gate: only files whose MIME has an allowed prefix OR whose extension is listed
+# unlock the regex/entropy/mnemonic content layers. Everything else gets filename+magic only.
+mime_prefixes = ["text/", "application/json"]
+extensions = [".env", ".txt", ".json", ".pem", ".key", ".keys", ".ldb", ".log", ".asc"]
+
+[sensitive.filenames]
+# Exact names and globs matched against the basename (from M0 catalog data, no read).
+exact = [
+    "wallet.dat",              # Bitcoin Core / Qt
+    "default_wallet",          # Electrum
+    "mbhd.wallet.aes",         # MultiBit HD encrypted wallet
+    "mbhd.spvchain",           # MultiBit HD SPV chain
+    "secring.gpg",             # GnuPG secret keyring (classic)
+    "id_rsa",                  # OpenSSH private keys
+    "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
+    ".env",
+]
+globs = [
+    "*.wallet",                # MultiBit / generic wallet files
+    "*.key",                   # MultiBit / generic private-key files
+    "*.keys",                  # Monero CLI key file (<wallet>.keys)
+    "*.address.txt",           # Monero CLI address export (companion to .keys)
+    "*.kdbx",                  # KeePass 2.x database
+    "*.keychain-db",           # macOS keychain (modern)
+    "*.keychain",              # macOS keychain (legacy)
+    "*.p12",                   # PKCS#12 keystore
+    "*.pfx",                   # PKCS#12 keystore (Windows)
+    "*.jks",                   # Java KeyStore
+    ".env.*",                  # .env.local, .env.production, ...
+]
+
+[sensitive.paths]
+# Path globs matched against the full '/'-separated path (M0 catalog data, no read).
+# '*' spans '/' (fnmatch semantics) so app-data trees at any depth are caught.
+globs = [
+    "**/.electrum/wallets/*",           # Electrum wallet store (POSIX)
+    "**/Electrum/wallets/*",            # Electrum wallet store (macOS/Windows)
+    "**/private-keys-v1.d/*",           # GnuPG 2.1+ secret-key store
+    # Browser-extension local storage keyed by extension id (LevelDB vault fragments):
+    "**/nkbihfbeogaeaoehlefnkodbefgpgknn/*",   # MetaMask
+    "**/acmacodkjbdgmoleebolmdjonilkdbch/*",   # Rabby
+    "**/egjidjbpglichdcondbcbdnbeeppgdph/*",   # Trust Wallet (extension)
+]
+
+[sensitive.magic]
+# Hex signatures matched against the leading header bytes (already read by M0 — no re-read).
+# Catches a renamed wallet: wallet.dat renamed to a random name is still Berkeley DB on disk.
+berkeley-db = "00053162"       # Berkeley DB btree (legacy wallet.dat), native byte order
+berkeley-db-swapped = "62310500"   # Berkeley DB btree, byte-swapped
+kdbx = "9aa2d903"              # KeePass KDBX magic (first 4 bytes)
+jks = "feedfeed"              # Java KeyStore magic
+
+[sensitive.regex]
+# Named patterns ONLY — never a real key. Matched against the bounded sniff buffer (text).
+pem-private-key = "-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----"
+openssh-private-key = "-----BEGIN OPENSSH PRIVATE KEY-----"
+pgp-private-key = "-----BEGIN PGP PRIVATE KEY BLOCK-----"
+# Ethereum keystore JSON (V3): presence of a crypto object carrying ciphertext + kdf.
+eth-keystore = "\"crypto\"\\s*:\\s*\\{[^}]*\"ciphertext\"[\\s\\S]*?\"kdf\""
+# WIF private key: base58 token beginning 5/K/L, of WIF length (51 or 52 chars).
+wif-key = "(?<![1-9A-HJ-NP-Za-km-z])[5KL][1-9A-HJ-NP-Za-km-z]{50,51}(?![1-9A-HJ-NP-Za-km-z])"
+# EVM hex private key: optional 0x prefix + 64 hex chars, not part of a longer hex run.
+evm-hex-key = "(?<![0-9a-fA-Fx])(?:0x)?[0-9a-fA-F]{64}(?![0-9a-fA-F])"
+
+[sensitive.extension_ids]
+# Browser-extension wallet ids (D2-09). A match on the id path + the encrypted-vault JSON
+# signature below force-keeps the LevelDB fragment even inside an otherwise-skipped app tree.
+metamask = "nkbihfbeogaeaoehlefnkodbefgpgknn"
+rabby = "acmacodkjbdgmoleebolmdjonilkdbch"
+trust = "egjidjbpglichdcondbcbdnbeeppgdph"
+# The encrypted-vault JSON signature: an object carrying data + iv + salt, matched inside
+# .ldb / .log LevelDB files under one of the extension ids above.
+vault_signature = "\"data\"[\\s\\S]*?\"iv\"[\\s\\S]*?\"salt\""
+vault_file_extensions = [".ldb", ".log"]
+
+[sensitive.entropy]
+# Loose Shannon-entropy floors (recall-first). base64 ~6 bits/char max, hex ~4 bits/char max;
+# floors are set well below the max so ordinary prose never trips but real secrets do.
+base64_bits_per_char = 3.5
+hex_bits_per_char = 2.5
+min_token_length = 20
+# Whole-file "encrypted container, review" heuristic: near-maximal byte entropy, a size that
+# is a clean multiple of a block, and no known signature -> flag for review.
+file_bits_per_byte = 7.9
+file_size_block = 512
+
+[sensitive.mnemonic]
+# Valid plaintext-seed run lengths. A contiguous run of these many list-words flags sensitive
+# (over-flag, D2-06); a checksum-valid BIP39 run raises confidence to high.
+bip39_lengths = [12, 15, 18, 21, 24]
+monero_length = 25
