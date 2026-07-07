@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-05-PLAN.md
-last_updated: "2026-07-07T14:39:04.710Z"
-last_activity: "2026-07-07 -- Completed 03-05-PLAN.md (Tier-2 orchestration: classify --tier2 runs ambiguous-tree disposition metadata-only (FR-C9) + placement of the remainder with a first-N-KB CAS excerpt (FR-C3); D3-04 upstream filter keeps sensitive/TM out of the LLM; verdicts propagate by REUSED KEEP_DOMINANCE_SQL (Q-20); input_digest over the rendered input, per-batch atomic commit (resumable), idempotent upsert, keep-default + D3-13 needs_review)"
+stopped_at: Completed 03-06-PLAN.md
+last_updated: "2026-07-07T15:22:10.060Z"
+last_activity: "2026-07-07 -- Completed 03-06-PLAN.md (FR-C8 run estimator + hard caps + `estimate` command make the NFR-7 ~2-week/336h ceiling measurable and refuse oversized runs; two real localhost-only Provider adapters — OpenAI-compatible/MLX (D3-02, response_format from the FR-C4 schema) and native Ollama (D3-03, /api/chat format:-schema, temp 0) — both reject non-loopback hosts at construction (DD-12/V9/T-3-02), probe tokens/s + a real enforces_grammar check (Pitfall 8), zero new deps; @slow two-adapter parity IT skips cleanly. NFR-7 live validation + parity live-proof DEFERRED: blocking-human runtime/model install resolved 'write adapters, defer live install' — nothing installed this run)"
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 36
   completed_plans: 32
-  percent: 14
+  percent: 89
 ---
 
 # Project State
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-07-06)
 ## Current Position
 
 Phase: 3
-Plan: 9 plans, 5 complete (03-01, 03-02, 03-03, 03-04, 03-05)
+Plan: 9 plans, 6 complete (03-01, 03-02, 03-03, 03-04, 03-05, 03-06)
 Status: Executing
-Last activity: 2026-07-07 -- Completed 03-05-PLAN.md (Tier-2 orchestration: classify --tier2 runs ambiguous-tree disposition metadata-only (FR-C9) + placement of the remainder with a first-N-KB CAS excerpt (FR-C3); D3-04 upstream filter keeps sensitive/TM out of the LLM; verdicts propagate by REUSED KEEP_DOMINANCE_SQL (Q-20); input_digest over the rendered input, per-batch atomic commit (resumable), idempotent upsert, keep-default + D3-13 needs_review)
+Last activity: 2026-07-07 -- Completed 03-06-PLAN.md (FR-C8 run estimator + hard caps + `estimate` command make the NFR-7 ~2-week/336h ceiling measurable and refuse oversized runs; two real localhost-only Provider adapters — OpenAI-compatible/MLX (D3-02) and native Ollama (D3-03) — both reject non-loopback hosts at construction (DD-12/V9), probe tokens/s + a real enforces_grammar check (Pitfall 8), zero new deps; @slow two-adapter parity IT skips cleanly. NFR-7 live validation + parity live-proof DEFERRED — blocking-human runtime install resolved "write adapters, defer live install"; nothing installed this run)
 
-Progress: [█████████░] 86%
+Progress: [█████████░] 89%
 
 ## Performance Metrics
 
@@ -91,6 +91,7 @@ Recent decisions affecting current work:
 - [Phase 3]: 03-04: NEW llm/ provider layer (NFR-11) — one config-selected Provider protocol (get_provider factory + local-only host guard, no if-model== branch); single FR-C4 schema source → pure to_gbnf/to_json_schema + zero-dep flat validator; prompt_version = stage tag + BLAKE3 over the rendered instruction block (stable across items, Pitfall 5); fenced untrusted-data block proven unsteerable (OWASP LLM01); parse→repair→single→review retry ladder reuses input_digest (never drops/duplicates); [llm]/[classify] TOML tables wired via the existing _overlay loader. Zero new deps, mock-verified.
 - [Phase ?]: 03-03: classify verb (Tier-1 run + --coverage); FR-C2 coverage harness measures placed/keep vs the >=80% bar; D3-12 taxonomy-fit flags top-level-only placements as needs_review with second-level folders parsed from taxonomy.md (never invented, D3-13); taxonomy v1 frozen against fixture, real >=80% check deferred to end-of-phase.
 - [Phase ?]: Plan 03-05: Tier-2 orchestration (classify --tier2) — D3-04 upstream filter + Q-18 packer feed the provider; ambiguous trees dispositioned metadata-only (FR-C9) and propagated by REUSED rules.KEEP_DOMINANCE_SQL (Q-20); kept remainder placed with a first-N-KB CAS excerpt (FR-C3, cas_object_path only); input_digest over the rendered input, per-batch atomic commit (resumable, approve.py pattern), idempotent ON CONFLICT upsert, keep-default + D3-13 needs_review at top-level bucket; tree verdicts keyed by tree_hash with an inert objects backfill for the FK.
+- [Phase 3]: 03-06: FR-C8 run estimator (llm/estimate.py) projects objects→tokens→wall-clock at probed tokens/s × retry-overhead and hard-caps oversized runs (enforce_caps/CapExceeded); `estimate` verb reports it (+--json) — makes the NFR-7 336h ceiling MEASURABLE (not validated live). Two real localhost-only adapters — openai_compat (D3-02, /v1/chat/completions + response_format) and ollama_native (D3-03, /api/chat format:-schema, temp 0) — both reject non-loopback hosts at construction (DD-12/V9/T-3-02), pure stdlib urllib (zero new dep), probe tokens/s + a REAL enforces_grammar round-trip check (Pitfall 8, fail-safe False), output handed to validate()+retry ladder (T-3-06). @slow two-adapter parity IT skips cleanly when endpoints absent. Task 2 (runtime/model install) DEFERRED by blocking-human decision "write adapters, defer live install" — NFR-7 live validation + NFR-11 parity live-proof pending a manual user install (see deferred-items.md); FR-C8 marked complete, NFR-7 NOT.
 
 ### Pending Todos
 
@@ -112,10 +113,10 @@ Items acknowledged and carried forward from previous milestone close:
 
 | Category | Item | Status | Deferred At |
 |----------|------|--------|-------------|
-| *(none)* | | | |
+| Runtime install / NFR-7 | 03-06 Task 2 — manual localhost install + verify of mlx-lm (OpenAI-compat) and native Ollama + pinned model tags; then run the @slow two-adapter parity IT and validate the NFR-7 336h ceiling with a measured tokens/s. Nothing installed this run (blocking-human "write adapters, defer live install"). See phases/03-classification-m2/deferred-items.md for the 5 steps. | Deferred (manual user run, end-of-phase w/ pilot) | 03-06 |
 
 ## Session Continuity
 
-Last session: 2026-07-07T14:38:52.356Z
-Stopped at: Completed 03-04-PLAN.md
+Last session: 2026-07-07T15:19:29.277Z
+Stopped at: Completed 03-06-PLAN.md
 Resume file: None

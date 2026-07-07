@@ -146,7 +146,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Wave 5**
 
-- [ ] 03-06-PLAN.md — FR-C8 estimator + hard caps (`estimate`) + real OpenAI-compat + Ollama adapters + two-adapter parity IT (NFR-7/NFR-11); blocking-human runtime/model install
+- [x] 03-06-PLAN.md — FR-C8 estimator + hard caps (`estimate`) + real localhost-only OpenAI-compat + Ollama adapters + two-adapter parity IT. **FR-C8 done; NFR-7 estimator/code path only + NFR-11 parity live-proof DEFERRED** (blocking-human runtime/model install resolved "write adapters, defer live install")
 
 **Wave 6**
 
@@ -232,7 +232,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Walking Skeleton (M0) | 11/11 | Complete    | 2026-07-06 |
 | 2. Disposition, Ingest & Dedup (M1) | 0/TBD | Not started | - |
-| 3. Classification (M2) | 5/9 | In Progress|  |
+| 3. Classification (M2) | 6/9 | In Progress|  |
 | 4. Archive (M3) | 0/TBD | Not started | - |
 | 5. Photos (M4) | 0/TBD | Not started | - |
 | 6. Retirement (M5) | 0/TBD | Not started | - |

@@ -247,7 +247,7 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 
 ## v1 Optional / Stretch (Could-priority — pulled in per milestone if warranted)
 
-- [ ] **FR-C8** [C] (M2): Tier-2 run estimator + hard caps (object count, token estimate, projected
+- [x] **FR-C8** [C] (M2): Tier-2 run estimator + hard caps (object count, token estimate, projected
   wall-clock; max-objects/max-hours). *(Effectively required to enforce NFR-7.)*
 
 - [ ] **FR-S10** [C] (M2): Optional thumbnail sidecar extraction into the CAS (cost/benefit per OR-5).
