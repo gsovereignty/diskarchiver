@@ -125,7 +125,40 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. A 1k-object pilot against the local endpoint produces acceptable review results and validates the NFR-7 full-corpus ≤~2-week wall-clock projection; manual corrections compile into few-shot examples / new rules that improve later batches (NFR-7, FR-C7).
   5. Path-provenance aggregation per object (ranked directory names) is available as a classification input signal (FR-Q4).
 
-**Plans**: TBD
+**Plans**: 9 plans (8 waves)
+
+**Wave 1**
+
+- [ ] 03-01-PLAN.md — Groundwork: categories.yaml→toml (zero-dep loader) + synthetic M1-catalog test fixture
+
+**Wave 2** *(03-02 and 03-04 touch disjoint files — run concurrently)*
+
+- [ ] 03-02-PLAN.md — Tier-1 placement engine (FR-C2, mirrors disposition/rules.py) + FR-Q4 path-provenance
+- [ ] 03-04-PLAN.md — NEW llm/ provider layer core (NFR-11 protocol + mock, single FR-C4 schema→GBNF/JSON-schema, prompt_version, retry ladder) — mock-testable
+
+**Wave 3**
+
+- [ ] 03-03-PLAN.md — `classify --tier1` + ≥80% coverage harness + D3-12 taxonomy second-level finalization (FR-C1/C2)
+
+**Wave 4**
+
+- [ ] 03-05-PLAN.md — Tier-2 orchestration: D3-04 upstream filter + Q-18 batch packer + Q-20 tree-verdict keep-dominance + `classify --tier2` (FR-C3/C4/C5, FR-C9/C10 disposition half)
+
+**Wave 5**
+
+- [ ] 03-06-PLAN.md — FR-C8 estimator + hard caps (`estimate`) + real OpenAI-compat + Ollama adapters + two-adapter parity IT (NFR-7/NFR-11); blocking-human runtime/model install
+
+**Wave 6**
+
+- [ ] 03-07-PLAN.md — 1k-object pilot (D3-10 bars, D3-11 calibration, NFR-7 projection) + FR-C7 correction miner (the M2 gate artifact)
+
+**Wave 7** *(SEPARABLE / de-scopable)*
+
+- [ ] 03-08-PLAN.md — Vision slice: FR-S10 thumbnails (CAS→sidecar) + FR-C6 vision classify; blocking-human vision-model install + OR-5 de-scope decision
+
+**Wave 8**
+
+- [ ] 03-09-PLAN.md — FR-Q5 `export` catalog subsets JSON/CSV (zero-dep) + parquet behind verified optional dep
 
 ### Phase 4: Archive (M3)
 
