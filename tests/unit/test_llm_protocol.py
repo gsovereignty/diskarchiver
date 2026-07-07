@@ -60,13 +60,14 @@ def test_get_provider_rejects_non_localhost_host():
 
 def test_get_provider_allows_localhost_forms():
     # A localhost endpoint is permitted (the guard rejects only remote hosts).
+    # The 03-06 openai_compat/ollama adapters now exist and construct against a
+    # loopback host, so the guard passes and a real Provider is returned (no raise).
+    from diskarchiver.llm.protocol import Provider
+
     for host in ("localhost:11434", "127.0.0.1", "http://localhost:1234/v1"):
         key = "base_url" if host.startswith("http") else "host"
-        # openai_compat/ollama adapters land in 03-06; the local-only guard must
-        # pass BEFORE the lazy adapter import, so selecting them here raises only
-        # because the adapter module does not exist yet — never LLMConfigError.
-        with pytest.raises(ModuleNotFoundError):
-            get_provider(_config(provider="openai_compat", **{key: host}))
+        provider = get_provider(_config(provider="openai_compat", **{key: host}))
+        assert isinstance(provider, Provider)
 
 
 def test_get_provider_rejects_unknown_provider():
