@@ -95,3 +95,181 @@ def test_classify_directory_never_returns_skip_junk(rulepack: dict) -> None:
         "d", [".DS_Store"], is_in_backup_tree=False, rulepack=rulepack
     )
     assert alljunk.verdict != "skip:junk"
+
+
+# ── Task 3: keep-dominance composition + overrides (needs the catalog) ─────────
+_NOW = "2026-01-01T00:00:00Z"
+
+
+def _seed_drive(conn: sqlite3.Connection, slug: str = "d1") -> tuple[int, int]:
+    dev = conn.execute(
+        "INSERT INTO devices (slug, physical_desc, created_at, updated_at) VALUES (?,?,?,?)",
+        (slug + "-dev", "desc", _NOW, _NOW),
+    ).lastrowid
+    drive = conn.execute(
+        "INSERT INTO drives (device_id, slug, media_kind, mount_point, attached_at, "
+        "free_bytes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+        (dev, slug, "flash", "/Volumes/" + slug, _NOW, 1, _NOW, _NOW),
+    ).lastrowid
+    scan = conn.execute(
+        "INSERT INTO scans (drive_id, started_at, status, tool_version) VALUES (?,?,?,?)",
+        (drive, _NOW, "complete", "0.1"),
+    ).lastrowid
+    conn.commit()
+    return drive, scan
+
+
+def _add(
+    conn: sqlite3.Connection,
+    drive: int,
+    scan: int,
+    path: str,
+    h: bytes,
+    *,
+    size: int = 10,
+    tree_instance_id: int | None = None,
+) -> None:
+    conn.execute(
+        "INSERT INTO files (drive_id, first_scan_id, scan_id, path, size, mtime, hash, "
+        "tree_instance_id) VALUES (?,?,?,?,?,?,?,?)",
+        (drive, scan, scan, path, size, _NOW, h, tree_instance_id),
+    )
+    conn.execute(
+        "INSERT OR IGNORE INTO objects (hash, size, state) VALUES (?,?, 'pending')",
+        (h, size),
+    )
+    conn.commit()
+
+
+def _backup_markers(conn: sqlite3.Connection, drive: int, scan: int) -> None:
+    """Give the drive a >=2-marker Windows backup tree rooted at 'Backup/'."""
+    _add(conn, drive, scan, "Backup/Windows/System32/k.dll", b"\x01" * 32)
+    _add(conn, drive, scan, "Backup/Program Files/app.exe", b"\x02" * 32)
+    _add(conn, drive, scan, "Backup/ProgramData/d.bin", b"\x03" * 32)
+
+
+def _compose(conn: sqlite3.Connection, drive: int, rp: dict) -> int:
+    w = CatalogWriter(conn)
+    w.start()
+    n = rules.compose_object_dispositions(conn, w, drive, rp)
+    w.close()
+    conn.commit()
+    return n
+
+
+def _disp(conn: sqlite3.Connection, h: bytes) -> tuple[str, str]:
+    row = conn.execute(
+        "SELECT category, source FROM classifications "
+        "WHERE hash=? AND stage='disposition' AND tier='rule'",
+        (h,),
+    ).fetchone()
+    assert row is not None, "no disposition row for object"
+    return row[0], row[1]
+
+
+def test_keep_dominance_one_keep_sighting_wins(tmp_catalog, rulepack) -> None:
+    drive, scan = _seed_drive(tmp_catalog)
+    _backup_markers(tmp_catalog, drive, scan)
+    shared = b"\x10" * 32
+    _add(tmp_catalog, drive, scan, "Backup/Windows/System32/shared.dll", shared)  # skip:os
+    _add(tmp_catalog, drive, scan, "My Docs/shared.dll", shared)  # keep
+    _compose(tmp_catalog, drive, rulepack)
+    category, _ = _disp(tmp_catalog, shared)
+    assert category == "keep"
+
+
+def test_all_sightings_skipped_is_skip(tmp_catalog, rulepack) -> None:
+    drive, scan = _seed_drive(tmp_catalog)
+    _backup_markers(tmp_catalog, drive, scan)
+    only = b"\x11" * 32
+    _add(tmp_catalog, drive, scan, "Backup/Windows/System32/only.dll", only)  # skip:os
+    _compose(tmp_catalog, drive, rulepack)
+    category, source = _disp(tmp_catalog, only)
+    assert category == "skip:os"
+    assert source.startswith("rule:os")
+
+
+def test_junk_is_invisible_file_level_skip_junk(tmp_catalog, rulepack) -> None:
+    drive, scan = _seed_drive(tmp_catalog)
+    dsstore = b"\x12" * 32
+    _add(tmp_catalog, drive, scan, "somedir/.DS_Store", dsstore)
+    _compose(tmp_catalog, drive, rulepack)
+    category, source = _disp(tmp_catalog, dsstore)
+    assert category == "skip:junk"
+    assert source.startswith("rule:junk")  # 02-10 hides rule:junk* from the manifest
+    # Still catalogued for completeness (G1): the object row survives.
+    (present,) = tmp_catalog.execute(
+        "SELECT COUNT(*) FROM objects WHERE hash=?", (dsstore,)
+    ).fetchone()
+    assert present == 1
+
+
+def test_junk_in_kept_dir_keep_dominates_if_also_nonjunk(tmp_catalog, rulepack) -> None:
+    drive, scan = _seed_drive(tmp_catalog)
+    h = b"\x13" * 32
+    _add(tmp_catalog, drive, scan, "docs/.DS_Store", h)  # skip:junk sighting
+    _add(tmp_catalog, drive, scan, "docs/real.txt", h)  # keep sighting
+    _compose(tmp_catalog, drive, rulepack)
+    category, _ = _disp(tmp_catalog, h)
+    assert category == "keep"
+
+
+def test_sensitive_override_forces_keep(tmp_catalog, rulepack) -> None:
+    drive, scan = _seed_drive(tmp_catalog)
+    _backup_markers(tmp_catalog, drive, scan)
+    wallet = b"\x14" * 32
+    _add(tmp_catalog, drive, scan, "Backup/Windows/System32/wallet.dll", wallet)  # skip:os
+    tmp_catalog.execute("UPDATE objects SET sensitive=1 WHERE hash=?", (wallet,))
+    tmp_catalog.commit()
+    _compose(tmp_catalog, drive, rulepack)
+    category, _ = _disp(tmp_catalog, wallet)
+    assert category == "keep"  # D2-04 sensitive rescue fires against all-skip
+
+
+def test_time_machine_member_override_forces_keep(tmp_catalog, rulepack) -> None:
+    drive, scan = _seed_drive(tmp_catalog)
+    _backup_markers(tmp_catalog, drive, scan)
+    tid = tmp_catalog.execute(
+        "INSERT INTO tree_instances (drive_id, root_path, kind, tree_hash, member_count, "
+        "total_bytes) VALUES (?,?,?,?,?,?)",
+        (drive, "Backup", "backup:time-machine", b"\x00" * 32, 1, 10),
+    ).lastrowid
+    tmp_catalog.commit()
+    tm = b"\x15" * 32
+    _add(
+        tmp_catalog, drive, scan, "Backup/Windows/System32/tm.dll", tm, tree_instance_id=tid
+    )  # skip:os but a TM member
+    _compose(tmp_catalog, drive, rulepack)
+    category, _ = _disp(tmp_catalog, tm)
+    assert category == "keep"  # D2-04 Time Machine rescue fires
+
+
+def test_compose_is_idempotent(tmp_catalog, rulepack) -> None:
+    drive, scan = _seed_drive(tmp_catalog)
+    h = b"\x16" * 32
+    _add(tmp_catalog, drive, scan, "docs/a.txt", h)
+    _compose(tmp_catalog, drive, rulepack)
+    _compose(tmp_catalog, drive, rulepack)  # re-run
+    (count,) = tmp_catalog.execute(
+        "SELECT COUNT(*) FROM classifications "
+        "WHERE hash=? AND stage='disposition' AND tier='rule'",
+        (h,),
+    ).fetchone()
+    assert count == 1
+
+
+def test_every_object_gets_exactly_one_disposition_row(tmp_catalog, rulepack) -> None:
+    drive, scan = _seed_drive(tmp_catalog)
+    _backup_markers(tmp_catalog, drive, scan)
+    _add(tmp_catalog, drive, scan, "docs/keep.txt", b"\x20" * 32)
+    _add(tmp_catalog, drive, scan, "photos/pic.jpg", b"\x21" * 32)
+    n = _compose(tmp_catalog, drive, rulepack)
+    (distinct,) = tmp_catalog.execute(
+        "SELECT COUNT(DISTINCT hash) FROM files WHERE drive_id=? AND hash IS NOT NULL",
+        (drive,),
+    ).fetchone()
+    (rows,) = tmp_catalog.execute(
+        "SELECT COUNT(*) FROM classifications WHERE stage='disposition' AND tier='rule'"
+    ).fetchone()
+    assert n == distinct
+    assert rows == distinct  # exactly one row per object, all covered (SC1)
