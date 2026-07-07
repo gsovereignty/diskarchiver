@@ -29,6 +29,8 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import blake3
+
 from diskarchiver.scan import hasher
 
 #: Fault-injection seam (mirrors ``scan/pipeline.py`` ``hash_fn``): a callable
@@ -157,6 +159,57 @@ def stage_object(
         out.flush()
         os.fsync(out.fileno())
     return _verify_and_publish(tmp, staging_root, expected_hash, hash_fn=hash_fn)
+
+
+def hash_and_tee_temp(
+    src_path: str,
+    size: int,
+    staging_root: str,
+    cutoff_bytes: int = hasher.DEFAULT_MULTITHREAD_CUTOFF_BYTES,
+    header_n: int = 0,
+) -> tuple[bytes, bytes, str]:
+    """Fused single-read hash+tee for the ``capture`` pass (§11.2.4, 02-12).
+
+    Opens ``src_path`` READ-ONLY exactly once and, in that single read, feeds
+    BLAKE3-256 AND writes the bytes into a ``.tmp-capture-*`` file under
+    ``staging_root/objects`` (same filesystem as the final shard, so the later
+    :func:`finalize_published_temp` publish is an atomic rename). Returns
+    ``(digest, header_bytes, tmp_path)`` where ``header_bytes`` is the leading
+    ``header_n`` bytes (for the caller's MIME / sensitive sniff — NO second open).
+
+    The digest is byte-identical to :func:`hasher.hash_file` (BLAKE3 is
+    deterministic regardless of the update path), so the ``finalize_published_temp``
+    re-hash-from-destination verify passes for a correctly-written temp. This
+    primitive lives in the sanctioned CAS destination-writer package (NFR-1): it
+    opens the source read-only and writes ONLY under ``staging_root``; it never
+    derives a write path from the source. On any OSError the partial temp is
+    unlinked and the error re-raised (the caller records a durable error row).
+    """
+    objects_dir = os.path.join(staging_root, "objects")
+    os.makedirs(objects_dir, exist_ok=True)
+    tmp = os.path.join(objects_dir, f".tmp-capture-{uuid.uuid4().hex}")
+    max_threads = blake3.blake3.AUTO if size >= cutoff_bytes else 1
+    hasher_obj = blake3.blake3(max_threads=max_threads)
+    header = bytearray()
+    try:
+        with open(src_path, "rb") as src, open(tmp, "wb") as out:
+            while True:
+                chunk = src.read(_COPY_CHUNK_BYTES)
+                if not chunk:
+                    break
+                hasher_obj.update(chunk)
+                out.write(chunk)
+                if len(header) < header_n:
+                    header.extend(chunk[: header_n - len(header)])
+            out.flush()
+            os.fsync(out.fileno())
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return hasher_obj.digest(), bytes(header), tmp
 
 
 def finalize_published_temp(
