@@ -198,6 +198,51 @@ def report(ctx: click.Context, kind: str, json_output: bool) -> None:
 
 
 @main.command()
+@click.argument("slug", required=False)
+@click.option(
+    "--tier1",
+    "tier1",
+    is_flag=True,
+    default=False,
+    help="Run the deterministic Tier-1 placement engine over the drive's objects (FR-C2).",
+)
+@click.option(
+    "--coverage",
+    "coverage",
+    is_flag=True,
+    default=False,
+    help="Report Tier-1 coverage (>=80% bar) + the D3-12 taxonomy-fit report (read-only).",
+)
+@click.option(
+    "--json",
+    "json_output",
+    is_flag=True,
+    default=False,
+    help="Emit machine-readable JSON instead of the plain table (D-05).",
+)
+@click.pass_context
+def classify(
+    ctx: click.Context,
+    slug: str | None,
+    tier1: bool,
+    coverage: bool,
+    json_output: bool,
+) -> None:
+    """Run Tier-1 placement (`<slug> --tier1`) or report coverage/taxonomy-fit (`--coverage`)."""
+    from .commands import classify as impl
+
+    _echo(
+        impl.run(
+            ctx.obj[CONFIG_OBJ_KEY],
+            slug=slug,
+            tier1=tier1,
+            coverage=coverage,
+            json_output=json_output,
+        )
+    )
+
+
+@main.command()
 @click.argument("selector")
 @click.pass_context
 def approve(ctx: click.Context, selector: str) -> None:
