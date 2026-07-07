@@ -9,7 +9,6 @@ without depending on any downstream implementation.
 
 from __future__ import annotations
 
-import pytest
 from click.testing import CliRunner
 
 from diskarchiver.cli import main
@@ -42,13 +41,14 @@ def test_help_still_lists_m0_verbs() -> None:
         assert verb in result.output, f"M0 verb {verb} regressed out of --help"
 
 
-def test_stub_verb_exits_nonzero_not_implemented() -> None:
-    # A stub delegator must resolve to its module and exit cleanly (non-zero) with
-    # the not-implemented message — never a raw traceback. ``ingest`` is still a
-    # stub (``capture`` was filled by 02-12; see the NOTE below).
+def test_ingest_no_slug_no_pending_exits_cleanly() -> None:
+    # ``ingest`` (02-13) is implemented: invoked with neither a slug nor --pending it
+    # must resolve through its delegator and exit cleanly (non-zero) with a clean
+    # ClickException asking for a slug — never a raw traceback, never the old stub.
     result = CliRunner().invoke(main, ["ingest"])
     assert result.exit_code != 0
-    assert "not yet implemented" in result.output
+    assert "not yet implemented" not in result.output
+    assert "ingest requires a <slug>" in result.output
 
 
 # NOTE (02-08): ``preflight-dest`` is intentionally omitted here — plan 02-08 filled
@@ -90,13 +90,11 @@ def test_stub_verb_exits_nonzero_not_implemented() -> None:
 # by tests/integration/test_capture_command.py. The ``cli.py`` delegator passes
 # ``run(config_path, slug)`` unchanged; the destination is resolved from the new
 # ``config.destination`` field (02-12 does not modify cli.py).
-@pytest.mark.parametrize(
-    ("argv", "verb"),
-    [
-        (["ingest"], "ingest"),
-    ],
-)
-def test_each_stub_resolves_and_reports_not_implemented(argv: list[str], verb: str) -> None:
-    result = CliRunner().invoke(main, argv)
-    assert result.exit_code != 0
-    assert "not yet implemented" in result.output
+#
+# NOTE (02-13): ``ingest`` is likewise omitted — plan 02-13 filled its ``run()`` body
+# (separate disposition-gated CAS staging + Gate-1 approval + FR-I5 ``--pending``,
+# D2-13/D2-14/D2-21), so it is no longer a not-yet-implemented stub. It remains
+# asserted in ``--help`` above and its clean no-slug/no-pending refusal is proven by
+# ``test_ingest_no_slug_no_pending_exits_cleanly``; the full behavior is exercised by
+# tests/integration/test_ingest.py + tests/chaos/test_ingest_resume.py. Every Phase-2
+# verb stub is now implemented, so the not-yet-implemented parametrization is retired.
