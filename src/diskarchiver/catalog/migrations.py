@@ -11,17 +11,25 @@ import sqlite3
 from pathlib import Path
 
 _SCHEMA_SQL = Path(__file__).with_name("schema.sql")
+_SCHEMA_M1_SQL = Path(__file__).with_name("schema_m1.sql")
 
 # Ordered forward-only migrations. Each entry is (target_version, callable(conn)).
 # Migration 1 = the M0 baseline schema.
+# Migration 2 = the M1 extension: deferred §10 tables/indexes/views (R-OQ2 extend,
+#   never migrate — CREATE ... IF NOT EXISTS only, no ALTER/rebuild, no rows).
 
 
 def _migration_001_baseline(conn: sqlite3.Connection) -> None:
     conn.executescript(_SCHEMA_SQL.read_text(encoding="utf-8"))
 
 
+def _migration_002_m1_tables(conn: sqlite3.Connection) -> None:
+    conn.executescript(_SCHEMA_M1_SQL.read_text(encoding="utf-8"))
+
+
 _MIGRATIONS: list[tuple[int, object]] = [
     (1, _migration_001_baseline),
+    (2, _migration_002_m1_tables),
 ]
 
 #: The highest schema version this build of the tool understands.
