@@ -73,10 +73,13 @@ def _names(conn: sqlite3.Connection, obj_type: str) -> set[str]:
     }
 
 
-def test_schema_version_is_2(tmp_catalog):
-    assert migrations.SCHEMA_VERSION == 2
+def test_schema_version_at_least_2(tmp_catalog):
+    # Migration 002 landed schema v2; later migrations (003+) only extend further.
+    # Assert version-agnostically against the current SCHEMA_VERSION so a new
+    # forward-only migration never breaks this M1-tables test (R-OQ2).
+    assert migrations.SCHEMA_VERSION >= 2
     (version,) = tmp_catalog.execute("PRAGMA user_version").fetchone()
-    assert version == 2
+    assert version == migrations.SCHEMA_VERSION
 
 
 def test_m1_tables_indexes_views_exist(tmp_catalog):
@@ -116,9 +119,9 @@ def test_extend_not_migrate_preserves_m0_rows(tmp_path):
 
     # Re-apply: must be a no-op that touches nothing.
     result = migrations.apply(conn)
-    assert result == 2
+    assert result == migrations.SCHEMA_VERSION
     (version,) = conn.execute("PRAGMA user_version").fetchone()
-    assert version == 2
+    assert version == migrations.SCHEMA_VERSION
 
     after = conn.execute(
         "SELECT id, drive_id, scan_id, path, size, mtime, hash FROM files"
@@ -130,12 +133,13 @@ def test_extend_not_migrate_preserves_m0_rows(tmp_path):
 
 
 def test_apply_is_idempotent(tmp_path):
-    """A second apply on the same connection raises nothing and stays at v2 (T-02-03)."""
+    """A second apply on the same connection raises nothing and stays put (T-02-03)."""
     conn = db.connect(str(tmp_path / "catalog.sqlite"))
-    assert migrations.apply(conn) == 2
-    assert migrations.apply(conn) == 2  # IF NOT EXISTS guards make re-run safe
+    assert migrations.apply(conn) == migrations.SCHEMA_VERSION
+    # IF NOT EXISTS guards make re-run safe.
+    assert migrations.apply(conn) == migrations.SCHEMA_VERSION
     (version,) = conn.execute("PRAGMA user_version").fetchone()
-    assert version == 2
+    assert version == migrations.SCHEMA_VERSION
     conn.close()
 
 
