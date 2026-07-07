@@ -142,3 +142,52 @@ def test_validate_rejects_bool_as_confidence_number():
     bad["confidence"] = True
     with pytest.raises(SchemaError):
         validate(bad, sch.DISPOSITION_SCHEMA)
+
+
+# ── parse→repair→single→review retry ladder (Task 3) ─────────────────────────
+
+
+from diskarchiver.llm.adapters.mock import MockProvider  # noqa: E402
+from diskarchiver.llm.retry import run_batch, run_ladder  # noqa: E402
+
+
+def _disp_item(item_id: str, digest: str):
+    return {"id": item_id, "stage": "disposition", "input_digest": digest}
+
+
+def test_retry_valid_first_pass_returns_ok():
+    provider = MockProvider()
+    result = run_ladder(_disp_item("a", "dg-a"), provider, "disp-v1+x", "dg-a")
+    assert result["status"] == "ok"
+    assert result["needs_review"] is False
+    assert result["attempts"] == 1
+    assert result["input_digest"] == "dg-a"
+    assert result["verdict"]["disposition"] == "keep"
+
+
+def test_retry_persistently_malformed_routes_to_needs_review_reusing_digest():
+    provider = MockProvider(malformed_ids={"x"})
+    result = run_ladder(_disp_item("x", "dg-x"), provider, "disp-v1+x", "dg-x")
+
+    # never dropped: exactly one needs_review result, no valid verdict.
+    assert result["status"] == "needs_review"
+    assert result["needs_review"] is True
+    assert result["verdict"] is None
+    # the SAME input_digest is reused across every attempt (Pitfall 6).
+    assert result["input_digest"] == "dg-x"
+    assert provider.seen_digests["x"] == "dg-x"
+    # initial attempt + 2 repair attempts were made (the ladder tried to repair).
+    assert result["attempts"] == 3
+
+
+def test_retry_batch_falls_back_to_single_object_for_bad_item():
+    items = [_disp_item("good", "dg1"), _disp_item("bad", "dg2")]
+    provider = MockProvider(malformed_ids={"bad"})
+    results = run_batch(items, provider, "disp-v1+x")
+
+    # no drop, no duplicate: exactly one result per input item, keyed by id.
+    assert [r["id"] for r in results] == ["good", "bad"]
+    by_id = {r["id"]: r for r in results}
+    assert by_id["good"]["status"] == "ok"
+    assert by_id["bad"]["status"] == "needs_review"
+    assert by_id["bad"]["input_digest"] == "dg2"
