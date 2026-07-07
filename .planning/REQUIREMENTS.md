@@ -102,7 +102,7 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
   per-drive novelty.
 
 - [x] **FR-Q3** [M] (M1): Same-content-different-name and same-name-different-content reports (SQL views).
-- [ ] **FR-Q4** [S] (M2): Path-provenance aggregation per object (ranked directory names) as a
+- [x] **FR-Q4** [S] (M2): Path-provenance aggregation per object (ranked directory names) as a
   classification input signal.
 
 ### Classification (FR-C)
