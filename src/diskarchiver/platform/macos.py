@@ -17,6 +17,7 @@ import plistlib
 import re
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,6 +29,7 @@ from .base import (
     Platform,
     ReadOnlyResult,
     SmartResult,
+    TimeMachineSnapshot,
     VolumeIdentity,
 )
 
@@ -88,6 +90,13 @@ _SMARTCTL_TIMEOUT_S = 15
 # injection guard). A rejected value resolves to ``None`` → ``unavailable``.
 _DEV_NODE_RE = re.compile(r"\A/dev/disk\d+(s\d+)*\Z")
 
+# A strictly-validated APFS snapshot name: dots, digits, ASCII letters, hyphen and
+# underscore only (matching the ``com.apple.TimeMachine.<date>.local`` shape).
+# Anything carrying a shell metacharacter, whitespace, a path separator, or a
+# ``..`` traversal is rejected BEFORE it can reach a ``mount_apfs`` argv (T-02-07-04
+# injection guard, analogous to ``_DEV_NODE_RE``). A rejected name is dropped.
+_APFS_SNAPSHOT_NAME_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._\-]{0,254}\Z")
+
 # Ordered SMART device-type probe for USB bridges (B4/Q-23). ``auto`` uses the
 # drivedb; the remainder are the common SAT/USB passthrough transports tried in
 # turn, each bounded by a per-attempt timeout. If none yields a verdict the
@@ -146,6 +155,36 @@ def parse_diskutil_plist(plist_bytes: bytes) -> VolumeIdentity:
         label=info.get("VolumeName"),
         media_kind=_media_kind_from_plist(info),
     )
+
+
+def parse_apfs_snapshots_plist(plist_bytes: bytes, *, machine: str) -> list[TimeMachineSnapshot]:
+    """Parse ``diskutil apfs listSnapshots -plist`` output into snapshot records.
+
+    Pure function (no subprocess) so it is unit-testable against captured
+    fixtures, mirroring :func:`parse_diskutil_plist`. Each snapshot's
+    ``SnapshotName`` is VALIDATED against :data:`_APFS_SNAPSHOT_NAME_RE` before it
+    is accepted — a name carrying shell metacharacters, whitespace, a separator,
+    or a ``..`` traversal is DROPPED so it can never reach a ``mount_apfs`` argv
+    (T-02-07-04). A malformed plist raises ``ValueError`` (``plistlib`` invalid
+    file), which the calling override catches and degrades to ``[]``.
+    """
+    data = plistlib.loads(plist_bytes)
+    if not isinstance(data, dict):
+        return []
+    entries = data.get("Snapshots")
+    if not isinstance(entries, list):
+        return []
+    snapshots: list[TimeMachineSnapshot] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("SnapshotName")
+        if not isinstance(name, str) or _APFS_SNAPSHOT_NAME_RE.match(name) is None:
+            continue  # reject malformed / metacharacter-bearing snapshot names
+        snapshots.append(
+            TimeMachineSnapshot(machine=machine, snapshot_stamp=name, mount_point=None)
+        )
+    return snapshots
 
 
 class MacOSPlatform(Platform):
@@ -293,6 +332,90 @@ class MacOSPlatform(Platform):
         finally:
             with contextlib.suppress(OSError):
                 os.unlink(probe)
+
+    def is_time_machine_volume(self, mount: str) -> bool:
+        """OVERRIDE: is ``mount`` a Time Machine backup volume? (FR-S12).
+
+        Two eras, both READ-ONLY (NFR-1/G5): the HFS+ era exposes a
+        ``Backups.backupdb`` directory at the volume root; the APFS era carries
+        ``com.apple.TimeMachine.*`` snapshots enumerated via
+        :meth:`list_time_machine_snapshots`. Degrades to ``False`` on any error —
+        never a false positive, never raises (DD-11).
+        """
+        with contextlib.suppress(OSError):
+            if os.path.isdir(os.path.join(mount, "Backups.backupdb")):
+                return True
+        for snap in self.list_time_machine_snapshots(mount):
+            if snap.snapshot_stamp.startswith("com.apple.TimeMachine"):
+                return True
+        return False
+
+    def list_time_machine_snapshots(self, mount: str) -> list[TimeMachineSnapshot]:
+        """OVERRIDE: enumerate APFS TM snapshots via ``diskutil apfs listSnapshots``.
+
+        Runs ``diskutil apfs listSnapshots -plist <mount>`` (a READ-ONLY verb —
+        NEVER ``mount``/``erase``, so NFR-1/G5 hold), bounded by
+        ``_DISKUTIL_TIMEOUT_S`` with ``check=True``, and parses via
+        :func:`parse_apfs_snapshots_plist` (which validates every snapshot name).
+        Degrades to ``[]`` on ANY failure — missing binary, non-zero exit,
+        timeout, or malformed plist — and NEVER raises (the ``ExifBatch`` degrade
+        discipline). ``tmutil`` is deliberately not used (too limited, OR-8).
+        """
+        machine = os.path.basename(os.path.normpath(mount)) or mount
+        try:
+            out = subprocess.run(
+                ["diskutil", "apfs", "listSnapshots", "-plist", mount],
+                capture_output=True,
+                timeout=_DISKUTIL_TIMEOUT_S,
+                check=True,
+            )
+            return parse_apfs_snapshots_plist(out.stdout, machine=machine)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return []
+
+    @contextlib.contextmanager
+    def mount_time_machine_snapshot(self, device: str, snapshot: str) -> Iterator[str | None]:
+        """OVERRIDE: mount an APFS TM snapshot READ-ONLY via ``mount_apfs -s``.
+
+        Constructs ``mount_apfs -s <snapshot> <device> <mountpoint>`` and unmounts
+        in ``finally``. It MUST build its argv WITHOUT ``-o noowners`` and MUST NOT
+        accept any caller-supplied mount-options string (CVE-2020-9771 TCC bypass,
+        T-02-07-03): Full Disk Access + root are REQUESTED, never bypassed. Both
+        ``device`` and ``snapshot`` are strictly validated (``_DEV_NODE_RE`` /
+        ``_APFS_SNAPSHOT_NAME_RE``) before either reaches argv (T-02-07-04); a
+        rejected value yields ``None`` and NEVER spawns a subprocess. On any mount
+        failure it yields ``None`` and degrades (never raises).
+        """
+        if (
+            not device
+            or _DEV_NODE_RE.match(device) is None
+            or _APFS_SNAPSHOT_NAME_RE.match(snapshot) is None
+        ):
+            yield None
+            return
+        mountpoint = tempfile.mkdtemp(prefix=".dap-tm-snap-")
+        try:
+            try:
+                # NOTE: no '-o noowners' and no caller option string — EVER (T-02-07-03).
+                subprocess.run(
+                    ["mount_apfs", "-s", snapshot, device, mountpoint],
+                    capture_output=True,
+                    timeout=_DISKUTIL_TIMEOUT_S,
+                    check=True,
+                )
+            except (OSError, subprocess.SubprocessError):
+                yield None
+                return
+            yield mountpoint
+        finally:
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                subprocess.run(
+                    ["umount", mountpoint],
+                    capture_output=True,
+                    timeout=_DISKUTIL_TIMEOUT_S,
+                )
+            with contextlib.suppress(OSError):
+                os.rmdir(mountpoint)
 
     @contextlib.contextmanager
     def inhibit_sleep(self) -> Iterator[None]:

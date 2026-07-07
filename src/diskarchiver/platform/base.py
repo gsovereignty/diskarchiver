@@ -65,6 +65,21 @@ class SmartResult:
     device_type: str | None = None
 
 
+@dataclass(frozen=True)
+class TimeMachineSnapshot:
+    """One APFS Time Machine snapshot enumerated on macOS (FR-S12).
+
+    ``machine`` identifies the backed-up host/volume; ``snapshot_stamp`` is the
+    validated snapshot identifier (a ``com.apple.TimeMachine.<date>.local`` name);
+    ``mount_point`` is set ONLY while the snapshot is mounted read-only via
+    :meth:`Platform.mount_time_machine_snapshot`, else ``None``.
+    """
+
+    machine: str
+    snapshot_stamp: str
+    mount_point: str | None = None
+
+
 # Every probe file/dir written under the destination shares this prefix so the
 # cleanup sweep can find and remove them without ever touching real CAS content
 # (staging/INGEST/archive stay; only ``.dap-probe-*`` scratch is deleted).
@@ -174,6 +189,38 @@ class Platform(ABC):
         falsy device as ``unavailable`` (fail-safe, never healthy — D-11/G-13).
         """
         return mount
+
+    def is_time_machine_volume(self, mount: str) -> bool:
+        """DEGRADE-DEFAULT: does ``mount`` hold a Time Machine backup? (FR-S12).
+
+        The base returns ``False`` — a platform with no Time Machine knowledge
+        must NEVER falsely claim a TM volume (a false positive would try to
+        record protected trees a non-macOS adapter cannot walk correctly, NG7).
+        Graceful degrade, never a false positive (DD-11). macOS overrides this.
+        """
+        return False
+
+    def list_time_machine_snapshots(self, mount: str) -> list[TimeMachineSnapshot]:
+        """DEGRADE-DEFAULT: enumerate APFS Time Machine snapshots (FR-S12).
+
+        The base returns ``[]`` — a non-macOS host cannot enumerate APFS TM
+        snapshots, so the detector (02-07) warns once and skips (NG7,
+        macOS-attach-only). macOS overrides this via ``diskutil apfs
+        listSnapshots``. Never raises.
+        """
+        return []
+
+    def mount_time_machine_snapshot(
+        self, device: str, snapshot: str
+    ) -> contextlib.AbstractContextManager[str | None]:
+        """DEGRADE-DEFAULT: mount an APFS TM snapshot read-only (FR-S12).
+
+        The base returns a ``nullcontext`` yielding ``None`` — a non-macOS host
+        cannot mount an APFS snapshot, so the caller sees "no mount" and skips.
+        macOS overrides this with a read-only ``mount_apfs -s`` context manager
+        that NEVER passes ``-o noowners`` (CVE-2020-9771 TCC bypass, T-02-07-03).
+        """
+        return contextlib.nullcontext(None)
 
     def probe_birthtime_settable(self, dest_root: str) -> bool:
         """DEGRADE-DEFAULT: report whether file creation time is settable here.
