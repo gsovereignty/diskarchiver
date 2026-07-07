@@ -58,6 +58,10 @@ class Config:
     """Resolved runtime configuration."""
 
     catalog_path: str = DEFAULT_CATALOG_PATH
+    #: The runtime destination root (staging/ + INGEST/ + archive/ on one
+    #: filesystem, DD-3/FR-I8). ``None`` when unconfigured — capture then runs
+    #: index-only (FR-I5), deferring the CAS tee to a later ``ingest --pending``.
+    destination: str | None = None
     health_profiles: dict[str, dict[str, Any]] = field(
         default_factory=lambda: copy.deepcopy(_DEFAULT_HEALTH_PROFILES)
     )
@@ -186,6 +190,8 @@ def load(path: str | None = None) -> Config:
             data = tomllib.load(fh)
         if "catalog_path" in data:
             cfg.catalog_path = str(data["catalog_path"])
+        if data.get("destination") is not None:
+            cfg.destination = str(data["destination"])
         if isinstance(data.get("health_profiles"), dict):
             cfg.health_profiles = _overlay(cfg.health_profiles, data["health_profiles"])
         if isinstance(data.get("pipeline"), dict):
