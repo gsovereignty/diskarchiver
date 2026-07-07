@@ -10,6 +10,7 @@ cleanly when smartctl is absent, D-11), and birthtime via ``st_birthtime``
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import json
 import os
 import plistlib
@@ -18,6 +19,7 @@ import shutil
 import subprocess
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from pathlib import Path
 
 from .base import (
     SMART_PASSED,
@@ -28,6 +30,52 @@ from .base import (
     SmartResult,
     VolumeIdentity,
 )
+
+# setattrlist(2) constants for setting ATTR_CMN_CRTIME (creation/birthtime) on
+# APFS/HFS+ (D2-19). ``bitmapcount`` MUST be ATTR_BIT_MAP_COUNT (5); ATTR_CMN_CRTIME
+# in the common-attributes word carries a struct timespec payload.
+_ATTR_BIT_MAP_COUNT = 5
+_ATTR_CMN_CRTIME = 0x00000200
+
+
+class _Attrlist(ctypes.Structure):
+    _fields_ = (
+        ("bitmapcount", ctypes.c_ushort),
+        ("reserved", ctypes.c_ushort),
+        ("commonattr", ctypes.c_uint),
+        ("volattr", ctypes.c_uint),
+        ("dirattr", ctypes.c_uint),
+        ("fileattr", ctypes.c_uint),
+        ("forkattr", ctypes.c_uint),
+    )
+
+
+class _Timespec(ctypes.Structure):
+    _fields_ = (("tv_sec", ctypes.c_long), ("tv_nsec", ctypes.c_long))
+
+
+def _set_birthtime(path: str, epoch_sec: int) -> bool:
+    """Set ``path``'s creation time via ``setattrlist(2)``; ``True`` on success.
+
+    Returns ``False`` (never raises) if libc, the syscall, or the FS does not
+    support it — the caller degrades to "not settable" (a warning, D2-19/DD-11).
+    """
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        al = _Attrlist()
+        al.bitmapcount = _ATTR_BIT_MAP_COUNT
+        al.commonattr = _ATTR_CMN_CRTIME
+        ts = _Timespec(tv_sec=epoch_sec, tv_nsec=0)
+        rc = libc.setattrlist(
+            os.fsencode(path),
+            ctypes.byref(al),
+            ctypes.byref(ts),
+            ctypes.sizeof(ts),
+            0,
+        )
+        return rc == 0
+    except (OSError, AttributeError, ValueError, TypeError):
+        return False
 
 # diskutil timeout — identity is a fast local call.
 _DISKUTIL_TIMEOUT_S = 15
@@ -212,6 +260,39 @@ class MacOSPlatform(Platform):
         if birthtime is None:
             return None
         return datetime.fromtimestamp(birthtime, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def probe_birthtime_settable(self, dest_root: str) -> bool:
+        """OVERRIDE: real APFS set-and-read-back of a file's creation time (D2-19).
+
+        Writes a probe file under ``dest_root``, sets its creation time via
+        ``setattrlist(2)``, reads it back through :meth:`read_birthtime`, and
+        returns ``True`` only when the round-trip MATCHES. On ANY failure — an
+        unavailable syscall, an FS that ignores the set, an OSError — it returns
+        ``False`` and degrades (never raises), mirroring the ``try/except
+        (OSError, subprocess.SubprocessError, ValueError)`` discipline in
+        ``resolve_device_node``. birthtime-settability is a DEGRADE fact (a
+        warning), never fatal.
+
+        Note: APFS default is case-INSENSITIVE (D2-19), so ``preflight-dest`` will
+        record ``case_sensitive=False`` on the reference mount — a recorded degrade
+        fact (matters for M3 path-collision, not the M1 hash-addressed CAS).
+        """
+        probe = os.path.join(dest_root, ".dap-probe-birthtime")
+        # 2001-01-01T00:00:00Z — a fixed, unambiguous target well clear of "now".
+        target = datetime(2001, 1, 1, 0, 0, 0, tzinfo=UTC)
+        expected = target.strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            with Path(probe).open("wb") as fh:
+                fh.write(b"\x00")
+                fh.flush()
+            if not _set_birthtime(probe, int(target.timestamp())):
+                return False
+            return self.read_birthtime(probe) == expected
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return False
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(probe)
 
     @contextlib.contextmanager
     def inhibit_sleep(self) -> Iterator[None]:
