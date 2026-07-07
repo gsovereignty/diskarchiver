@@ -150,7 +150,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Wave 6**
 
-- [ ] 03-07-PLAN.md — 1k-object pilot (D3-10 bars, D3-11 calibration, NFR-7 projection) + FR-C7 correction miner (the M2 gate artifact)
+- [x] 03-07-PLAN.md — 1k-object pilot (D3-10 bars, D3-11 calibration, NFR-7 projection) + FR-C7 correction miner (the M2 gate artifact)
 
 **Wave 7** *(SEPARABLE / de-scopable)*
 
@@ -232,7 +232,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Walking Skeleton (M0) | 11/11 | Complete    | 2026-07-06 |
 | 2. Disposition, Ingest & Dedup (M1) | 0/TBD | Not started | - |
-| 3. Classification (M2) | 6/9 | In Progress|  |
+| 3. Classification (M2) | 7/9 | In Progress|  |
 | 4. Archive (M3) | 0/TBD | Not started | - |
 | 5. Photos (M4) | 0/TBD | Not started | - |
 | 6. Retirement (M5) | 0/TBD | Not started | - |

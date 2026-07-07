@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-06-PLAN.md
-last_updated: "2026-07-07T15:22:10.060Z"
-last_activity: "2026-07-07 -- Completed 03-06-PLAN.md (FR-C8 run estimator + hard caps + `estimate` command make the NFR-7 ~2-week/336h ceiling measurable and refuse oversized runs; two real localhost-only Provider adapters — OpenAI-compatible/MLX (D3-02, response_format from the FR-C4 schema) and native Ollama (D3-03, /api/chat format:-schema, temp 0) — both reject non-loopback hosts at construction (DD-12/V9/T-3-02), probe tokens/s + a real enforces_grammar check (Pitfall 8), zero new deps; @slow two-adapter parity IT skips cleanly. NFR-7 live validation + parity live-proof DEFERRED: blocking-human runtime/model install resolved 'write adapters, defer live install' — nothing installed this run)"
+stopped_at: Completed 03-07-PLAN.md
+last_updated: "2026-07-07T15:45:09.250Z"
+last_activity: 2026-07-07 -- Completed 03-07-PLAN.md (1k-object pilot harness — runs a labelled slice through the real Tier-2 pipeline, scores the D3-10 asymmetric bar (ZERO unreviewed disposition false-skips; ~90% placement), builds the confidence reliability curve that CALIBRATES the two D3-11 thresholds, and projects the full-corpus wall-clock vs the NFR-7 336h ceiling from measured tokens/s; plus the FR-C7 miner turning tier='manual' corrections into a capped/coverage-balanced/deterministic exemplar block + human-gated candidate Tier-1 rules. All mock-verified; the LIVE 1k-object gate run is DEFERRED (no local endpoint) — see deferred-items.md)
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 36
-  completed_plans: 32
-  percent: 89
+  completed_plans: 33
+  percent: 92
 ---
 
 # Project State
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-07-06)
 ## Current Position
 
 Phase: 3
-Plan: 9 plans, 6 complete (03-01, 03-02, 03-03, 03-04, 03-05, 03-06)
+Plan: 9 plans, 7 complete (03-01, 03-02, 03-03, 03-04, 03-05, 03-06, 03-07)
 Status: Executing
-Last activity: 2026-07-07 -- Completed 03-06-PLAN.md (FR-C8 run estimator + hard caps + `estimate` command make the NFR-7 ~2-week/336h ceiling measurable and refuse oversized runs; two real localhost-only Provider adapters — OpenAI-compatible/MLX (D3-02) and native Ollama (D3-03) — both reject non-loopback hosts at construction (DD-12/V9), probe tokens/s + a real enforces_grammar check (Pitfall 8), zero new deps; @slow two-adapter parity IT skips cleanly. NFR-7 live validation + parity live-proof DEFERRED — blocking-human runtime install resolved "write adapters, defer live install"; nothing installed this run)
+Last activity: 2026-07-07 -- Completed 03-07-PLAN.md (1k-object pilot harness runs a labelled slice through the real Tier-2 pipeline and scores the D3-10 asymmetric bar (ZERO unreviewed disposition false-skips; ~90% placement), builds the confidence reliability curve that CALIBRATES the two D3-11 thresholds, and projects the full-corpus wall-clock vs the NFR-7 336h ceiling from measured tokens/s; plus the FR-C7 miner turning tier='manual' corrections into a capped/coverage-balanced/deterministic exemplar block + human-gated candidate Tier-1 rule proposals. All mock-verified; the LIVE 1k-object gate run is DEFERRED — no local endpoint in this environment, see deferred-items.md)
 
-Progress: [█████████░] 89%
+Progress: [█████████░] 92%
 
 ## Performance Metrics
 
@@ -64,6 +64,7 @@ Progress: [█████████░] 89%
 | Phase 03 P04 | ~35min | 4 tasks | 13 files |
 | Phase 03 P03 | ~35min | 3 tasks | 7 files |
 | Phase 03 P05 | ~55min | 3 tasks | 11 files |
+| Phase 3 P07 | ~50min | 2 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -92,6 +93,7 @@ Recent decisions affecting current work:
 - [Phase ?]: 03-03: classify verb (Tier-1 run + --coverage); FR-C2 coverage harness measures placed/keep vs the >=80% bar; D3-12 taxonomy-fit flags top-level-only placements as needs_review with second-level folders parsed from taxonomy.md (never invented, D3-13); taxonomy v1 frozen against fixture, real >=80% check deferred to end-of-phase.
 - [Phase ?]: Plan 03-05: Tier-2 orchestration (classify --tier2) — D3-04 upstream filter + Q-18 packer feed the provider; ambiguous trees dispositioned metadata-only (FR-C9) and propagated by REUSED rules.KEEP_DOMINANCE_SQL (Q-20); kept remainder placed with a first-N-KB CAS excerpt (FR-C3, cas_object_path only); input_digest over the rendered input, per-batch atomic commit (resumable, approve.py pattern), idempotent ON CONFLICT upsert, keep-default + D3-13 needs_review at top-level bucket; tree verdicts keyed by tree_hash with an inert objects backfill for the FK.
 - [Phase 3]: 03-06: FR-C8 run estimator (llm/estimate.py) projects objects→tokens→wall-clock at probed tokens/s × retry-overhead and hard-caps oversized runs (enforce_caps/CapExceeded); `estimate` verb reports it (+--json) — makes the NFR-7 336h ceiling MEASURABLE (not validated live). Two real localhost-only adapters — openai_compat (D3-02, /v1/chat/completions + response_format) and ollama_native (D3-03, /api/chat format:-schema, temp 0) — both reject non-loopback hosts at construction (DD-12/V9/T-3-02), pure stdlib urllib (zero new dep), probe tokens/s + a REAL enforces_grammar round-trip check (Pitfall 8, fail-safe False), output handed to validate()+retry ladder (T-3-06). @slow two-adapter parity IT skips cleanly when endpoints absent. Task 2 (runtime/model install) DEFERRED by blocking-human decision "write adapters, defer live install" — NFR-7 live validation + NFR-11 parity live-proof pending a manual user install (see deferred-items.md); FR-C8 marked complete, NFR-7 NOT.
+- [Phase ?]: 03-07: pilot scores pipeline output vs gold labels; unreviewed disposition false-skips are the D3-10 gate count (review-routed misses excluded, T-3-04); two D3-11 thresholds calibrated from the reliability curve, not pinned; FR-C7 miner read-only over tier='manual' with human-gated candidate rules
 
 ### Pending Todos
 
@@ -117,6 +119,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-07-07T15:19:29.277Z
+Last session: 2026-07-07T15:44:42.287Z
 Stopped at: Completed 03-06-PLAN.md
 Resume file: None

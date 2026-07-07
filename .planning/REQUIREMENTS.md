@@ -126,7 +126,7 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 - [x] **FR-C10** [M] (M3): Time Machine backups retained losslessly — every file version kept;
   materialization folds snapshots into `latest/` + `versions/` + per-snapshot `.tsv` manifests.
 
-- [ ] **FR-C7** [S] (M2): Feedback loop — manual corrections compiled into few-shot examples / new
+- [x] **FR-C7** [S] (M2): Feedback loop — manual corrections compiled into few-shot examples / new
   Tier-1 rules so later batches improve.
 
 ### Planning, review & apply (FR-P)
