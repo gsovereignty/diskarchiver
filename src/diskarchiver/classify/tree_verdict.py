@@ -222,18 +222,27 @@ def propagate(conn: sqlite3.Connection, source: str) -> int:
         "(file_id INTEGER, hash BLOB, verdict TEXT, rule_id TEXT)"
     )
     mh_ph = ",".join("?" * len(member_hashes))
+    # Deterministic scan order (WR-05): SQLite gives no stable row order without an
+    # explicit ORDER BY, so for an object that is a member of MORE THAN ONE skip
+    # tree the governing tree's confidence/input_digest would otherwise depend on
+    # iteration order and drift across re-runs/vacuums (narrowing FR-C5). Order by
+    # (hash, tree_instance_id) and pick the LOWEST governing tree id deterministically.
     sightings = conn.execute(
         f"SELECT id, hash, tree_instance_id FROM files "
-        f"WHERE hash IN ({mh_ph}) AND missing_since_scan_id IS NULL",
+        f"WHERE hash IN ({mh_ph}) AND missing_since_scan_id IS NULL "
+        f"ORDER BY hash, tree_instance_id",
         member_hashes,
     ).fetchall()
 
     governing: dict[bytes, tuple] = {}
+    governing_tid: dict[bytes, int] = {}
     verdict_rows: list[tuple] = []
     for file_id, h, tree_instance_id in sightings:
         if tree_instance_id in skip_trees:
             verdict = skip_trees[tree_instance_id][0]  # 'skip:<reason>'
-            governing.setdefault(h, skip_trees[tree_instance_id])
+            if h not in governing or tree_instance_id < governing_tid[h]:
+                governing[h] = skip_trees[tree_instance_id]
+                governing_tid[h] = tree_instance_id
         else:
             verdict = rules.KEEP
         verdict_rows.append((file_id, h, verdict, source))

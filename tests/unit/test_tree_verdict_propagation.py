@@ -236,3 +236,64 @@ def test_propagation_covers_all_keep_dominance_cases(m1_catalog) -> None:
 def test_propagate_reuses_keep_dominance_sql() -> None:
     # The implementation must REUSE rules.KEEP_DOMINANCE_SQL, not reimplement it.
     assert "KEEP_DOMINANCE_SQL" in inspect.getsource(tree_verdict.propagate)
+
+
+def _propagated_row(conn, label_hash, source):
+    return conn.execute(
+        "SELECT category, confidence, input_digest FROM classifications "
+        "WHERE hash=? AND stage='disposition' AND tier='llm' AND source=?",
+        (label_hash, source),
+    ).fetchone()
+
+
+def test_multi_tree_member_confidence_is_deterministic(m1_catalog) -> None:
+    # WR-05: an object that is a member of MORE THAN ONE skip tree must get a
+    # STABLE confidence/input_digest on the propagated row — governed by the lowest
+    # tree id, never SQLite row-iteration order (which has no guaranteed stability
+    # without ORDER BY). Otherwise a re-run could record a different (still
+    # keep-dominated) confidence/input_digest, narrowing FR-C5 idempotency.
+    conn = m1_catalog
+    d1 = _drive1(conn)
+    s1 = _scan1(conn, d1)
+    # TreeAlpha is inserted first, so it has the LOWER tree_instance_id.
+    alpha = _new_tree(conn, d1, "TreeAlpha", member_count=1)
+    beta = _new_tree(conn, d1, "TreeBeta", member_count=1)
+    assert alpha < beta
+    # One object sighted under BOTH skip trees and nowhere else → all-under-skip.
+    _add_object(conn, "mm")
+    _add_file(conn, d1, s1, "mm", "TreeAlpha/mm.docx", tree_id=alpha)
+    _add_file(conn, d1, s1, "mm", "TreeBeta/mm.docx", tree_id=beta)
+    conn.commit()
+
+    pv = prompt_mod.prompt_version(
+        "disposition", prompt_mod.render_prompt("disposition", {}, []).system
+    )
+    # Distinct confidences (both above the 0.9 skip threshold) so the governing
+    # tree is observable; distinct tree items give distinct input_digests.
+    provider = ScriptedProvider(
+        {
+            _tree_id_for("TreeAlpha"): _skip_verdict("os", 0.91),
+            _tree_id_for("TreeBeta"): _skip_verdict("os", 0.99),
+        }
+    )
+    results = tree_verdict.classify_ambiguous_trees(
+        conn, provider, "mock", pv, skip_threshold=0.9
+    )
+    source = results[0]["source"]
+    by_tree = {r["tree_id"]: r for r in results}
+    alpha_conf = by_tree[alpha]["confidence"]
+    alpha_digest = by_tree[alpha]["input_digest"]
+    assert alpha_conf == 0.91
+    assert by_tree[beta]["confidence"] == 0.99
+
+    tree_verdict.propagate(conn, source)
+    row = _propagated_row(conn, _digest("mm"), source)
+    assert row[0].startswith("skip:")  # all-under-skip → skip:os
+    # Governed by the LOWEST tree id (TreeAlpha), deterministically — not the
+    # first row SQLite happened to return.
+    assert row[1] == alpha_conf
+    assert row[2] == alpha_digest
+
+    # Re-run reproduces the byte-identical confidence/input_digest (FR-C5).
+    tree_verdict.propagate(conn, source)
+    assert _propagated_row(conn, _digest("mm"), source) == row
