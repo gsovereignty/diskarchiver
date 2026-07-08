@@ -7,9 +7,11 @@ by feeding the reader stage's per-read ``(latency, errno)`` samples to a
 trips ``suspect`` on the B1/Q-1 researched thresholds (baked in as config
 defaults, D-15):
 
-* ``default`` (rotational / flash) — error-count dominated: a consecutive
-  read-error run, or a single read hung past the 30 s timeout, trips a halt.
-  Isolated below-threshold errors do NOT trip (they are FR-S4 read errors).
+* ``default`` (rotational / flash) — error-count + graduated latency: a
+  consecutive read-error run, a single read hung past the 300 s catastrophic
+  timeout, or ≥5 consecutive reads each past the 30 s slow threshold (the
+  retry-storm signature) trips a halt. Isolated below-threshold errors and a
+  single marginal slow read do NOT trip (they are FR-S4 read errors).
 * ``optical`` — latency/timeout dominated (Pitfall 6, G-24): a single sector
   past ~60 s, or ≥3 consecutive reads each past ~30 s (the retry-storm
   signature), trips a halt; correctable-retry error *counts* are excluded so a

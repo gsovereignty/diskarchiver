@@ -1,8 +1,10 @@
 """Unit tests for the two-profile drive-health monitor + SMART tri-state (FR-D5).
 
 Covers B1/Q-1 and CONTEXT D-09/D-10/D-11:
-  * the ``default`` (rotational/flash) profile trips on the consecutive-error run
-    and the 30 s single-read timeout, but NOT on an isolated below-threshold error;
+  * the ``default`` (rotational/flash) profile trips on the consecutive-error run,
+    the 300 s catastrophic single-read timeout, and the ≥5 consecutive >30 s
+    slow-read retry-storm, but NOT on an isolated below-threshold error or a
+    single marginal slow read;
   * the ``optical`` profile is latency/timeout-dominated — the ≥3 consecutive
     >30 s retry-storm signature (and the 60 s single-sector timeout) trip, while a
     uniformly slow-but-healthy DVD read does not;
@@ -57,9 +59,41 @@ def test_default_consecutive_run_resets_on_clean_read():
 
 def test_default_single_read_timeout_trips():
     mon = health.HealthMonitor("flash")
-    mon.observe(31.0, errno=None)  # a single read hung past the 30 s ceiling
+    # A catastrophic single hang past the 300 s ceiling still trips immediately.
+    mon.observe(301.0, errno=None)
     assert mon.should_halt()
     assert mon.verdict() == "suspect"
+    assert mon.trip_reason == "single-read-timeout>300s"
+
+
+# ── default profile: graduated retry-storm (slow-read run) ──────────────────────
+def test_default_isolated_slow_read_does_not_trip():
+    mon = health.HealthMonitor("flash")
+    # One marginal read between the 30 s slow threshold and the 300 s hang ceiling
+    # is NOT a fault on aging-but-recoverable media — it must not trip.
+    mon.observe(31.0, errno=None)
+    assert not mon.should_halt()
+    assert mon.verdict() == "ok"
+
+
+def test_default_fast_read_resets_slow_run():
+    mon = health.HealthMonitor("flash")
+    for _ in range(4):
+        mon.observe(31.0, errno=None)  # four slow reads, still below halt=5
+    mon.observe(1.0, errno=None)  # a fast read breaks the consecutive-slow run
+    for _ in range(4):
+        mon.observe(31.0, errno=None)
+    assert not mon.should_halt()
+    assert mon.verdict() == "ok"
+
+
+def test_default_consecutive_slow_run_trips_retry_storm():
+    mon = health.HealthMonitor("flash")
+    for _ in range(5):
+        mon.observe(31.0, errno=None)  # 5 slow reads in a row = retry storm
+    assert mon.should_halt()
+    assert mon.verdict() == "suspect"
+    assert mon.trip_reason == "retry-storm>=5x>30s"
 
 
 # ── optical profile: latency/timeout dominated (Pitfall 6, G-24) ────────────────
