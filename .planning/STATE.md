@@ -102,6 +102,7 @@ Recent decisions affecting current work:
 [From .planning/todos/pending/ — ideas captured during sessions]
 
 - 2026-07-08 — Pre-scan survey to flag large dirs/files for exclusion (general): metadata-only survey pass before the real scan, surfacing biggest subtrees/files as `--exclude` candidates.
+- 2026-07-08 — Health-halted scan should be resumable, not a full re-hash (general): `halted-health` generations aren't resume-eligible, so re-scan re-hashes everything; make them continue from the frontier like `interrupted`.
 
 ### Blockers/Concerns
 
