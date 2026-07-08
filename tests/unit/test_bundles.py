@@ -83,7 +83,7 @@ def test_name_marker_absent_not_detected() -> None:
 
 
 def test_flat_never_bundle_excluded_even_if_dir() -> None:
-    for name, ext in (("Installer.dmg", "dmg"), ("App.ipa", "ipa"), ("Update.xip", "xip")):
+    for name, _ext in (("Installer.dmg", "dmg"), ("App.ipa", "ipa"), ("Update.xip", "xip")):
         # Even if is_dir were True, a flat_never_bundles suffix is never a bundle.
         assert classify_bundle(f"X/{name}", name, True, [], _cfg()) is None
         assert classify_bundle(f"X/{name}", name, False, [], _cfg()) is None

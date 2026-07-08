@@ -119,6 +119,12 @@ Items acknowledged and carried forward from previous milestone close:
 |----------|------|--------|-------------|
 | Runtime install / NFR-7 | 03-06 Task 2 — manual localhost install + verify of mlx-lm (OpenAI-compat) and native Ollama + pinned model tags; then run the @slow two-adapter parity IT and validate the NFR-7 336h ceiling with a measured tokens/s. Nothing installed this run (blocking-human "write adapters, defer live install"). See phases/03-classification-m2/deferred-items.md for the 5 steps. | Deferred (manual user run, end-of-phase w/ pilot) | 03-06 |
 
+## Quick Tasks Completed
+
+| Date | Slug | Summary |
+|------|------|---------|
+| 2026-07-08 | fix-lint-nit | Renamed unused loop var `ext`→`_ext` in tests/unit/test_bundles.py (cleared sole ruff B007; pre-existing since Phase 2). |
+
 ## Session Continuity
 
 Last session: 2026-07-08T01:40:33.398Z
