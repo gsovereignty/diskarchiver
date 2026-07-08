@@ -23,10 +23,14 @@ _NOW = "2026-07-07T00:00:00Z"
 
 
 # ── migration 003 ──────────────────────────────────────────────────────────────
-def test_migration_brings_catalog_to_v3(tmp_catalog: sqlite3.Connection) -> None:
+def test_migration_brings_catalog_to_current_version(tmp_catalog: sqlite3.Connection) -> None:
+    # A fresh catalog runs the whole forward-only ladder, so it reaches the tool's
+    # current SCHEMA_VERSION. The dir_decisions migration (003) is part of that
+    # ladder (asserted structurally by the table/index test below); later
+    # migrations (e.g. 004 files.excluded_reason) advance the version further.
     (version,) = tmp_catalog.execute("PRAGMA user_version").fetchone()
-    assert version == 3
-    assert migrations.SCHEMA_VERSION == 3
+    assert version == migrations.SCHEMA_VERSION
+    assert migrations.SCHEMA_VERSION >= 3
 
 
 def test_dir_decisions_table_and_index_exist(tmp_catalog: sqlite3.Connection) -> None:
