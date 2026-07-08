@@ -3,7 +3,7 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-09-PLAN.md
+stopped_at: Phase 3 verified — human_needed (code-complete; awaiting live M2 pilot)
 last_updated: "2026-07-08T01:41:43.703Z"
 last_activity: "2026-07-08 -- Completed 03-09-PLAN.md (FR-Q5 export verb — read-only catalog subset export to JSON/CSV, zero-dep: connect_readonly + _hexit hex hashes + bound stage/tier/status filters (T-3-05), the D3-09 pilot-inspection surface. Parquet wired behind a lazy optional pyarrow import — clean ClickException when absent, skipif round-trip test skips cleanly. Blocking-human pyarrow checkpoint resolved "write core, defer install": NOTHING installed/verified, pyproject/uv.lock untouched, core stays zero-dependency (see deferred-items.md). Rule-3 fix: NFR-1 static source-write audit gained a per-line "# nfr1-dest-write:" marker to sanction the user-designated --out write. FR-Q5 complete; 490 non-slow tests green)"
 progress:
@@ -21,13 +21,13 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-06)
 
 **Core value:** Completeness with proof (G1) — no source drive retired without a machine-checkable proof that every file is hash-verified in the archive or covered by a reviewed exclusion.
-**Current focus:** Phase 01 — walking-skeleton
+**Current focus:** Phase 03 — classification (M2): code-complete + gaps closed; awaiting live local-LLM M2 pilot
 
 ## Current Position
 
 Phase: 3
-Plan: 9 plans, 9 complete (03-01, 03-02, 03-03, 03-04, 03-05, 03-06, 03-07, 03-08, 03-09) — phase EXECUTED
-Status: Executing (Phase 3 plans all executed; awaiting phase verification/gate)
+Plan: 9/9 plans executed + gap-closure applied (FR-C7 wiring, WR-01/02/05). Verification: human_needed, 5/5 must-haves code-complete.
+Status: human_needed — all required must-haves code-complete and verified (495 non-slow tests green); phase NOT marked complete. Outstanding items require a real localhost-only LLM runtime: the live 1k-object M2-gate pilot (NFR-7), two-adapter parity (NFR-11), optional FR-C6 vision (+ open WR-04 image-transport fix) and pyarrow/parquet. See 03-HUMAN-UAT.md / deferred-items.md. Re-run /gsd-execute-phase 3 (re-verifies) after the pilot.
 Last activity: 2026-07-08 -- Completed 03-09-PLAN.md (FR-Q5 export verb — read-only catalog subset export to JSON/CSV, zero-dep: connect_readonly + _hexit hex hashes + bound stage/tier/status filters (T-3-05), the D3-09 pilot-inspection surface. Parquet wired behind a lazy optional pyarrow import — clean ClickException when absent, skipif round-trip test skips cleanly. Blocking-human pyarrow checkpoint resolved "write core, defer install": NOTHING installed/verified, pyproject/uv.lock untouched, core stays zero-dependency (see deferred-items.md). Rule-3 fix: NFR-1 static source-write audit gained a per-line "# nfr1-dest-write:" marker to sanction the user-designated --out write. FR-Q5 complete; 490 non-slow tests green)
 
 Progress: [██████████] 97%
