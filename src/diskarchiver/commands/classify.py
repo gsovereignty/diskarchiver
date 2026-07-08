@@ -32,6 +32,7 @@ from ..catalog.writer import CatalogWriter
 from ..classify import coverage as coverage_mod
 from ..classify import placement_rules
 from ..classify import tier2 as tier2_mod
+from ..feedback import miner as miner_mod
 from ..vision import classify as vision_mod
 from ..vision import thumbnails
 from . import open_catalog
@@ -105,7 +106,7 @@ def _run_tier1(config_path: str | None, slug: str) -> list[str]:
         conn.close()
 
 
-def _run_tier2(config_path: str | None, slug: str) -> list[str]:
+def _run_tier2(config_path: str | None, slug: str, *, use_feedback: bool = False) -> list[str]:
     """Run the full Tier-2 pass (disposition trees + placement remainder) for a drive.
 
     Resolves the bound drive (the run is catalog-wide per unique object, like
@@ -113,6 +114,13 @@ def _run_tier2(config_path: str | None, slug: str) -> list[str]:
     (``llm.get_provider`` — local-only guard, no ``if model==`` branch), runs both
     Tier-2 stages (idempotent + resumable, committing per batch), then emits a
     run-level ``classify-tier2`` audit event.
+
+    With ``use_feedback`` the FR-C7 loop is closed: mined few-shot exemplars from
+    prior human corrections (``feedback.miner.mine_corrections`` — read-only,
+    deterministic) are injected as ADDITIVE context into every batch prompt. They
+    hash into ``prompt_version``/``input_digest`` so provenance stays auditable
+    (FR-C5), and candidate RULES remain human-approved-only (§8.6.1) — nothing is
+    auto-applied here, only exemplars are supplied.
     """
     cfg, conn = open_catalog(config_path)
     try:
@@ -122,11 +130,20 @@ def _run_tier2(config_path: str | None, slug: str) -> list[str]:
         except llm.LLMConfigError as exc:
             raise click.ClickException(str(exc)) from exc
 
-        result = tier2_mod.run_tier2(conn, provider, cfg, drive_id=None)
-        events.emit(conn, "classify-tier2", slug, result)
+        exemplars: tuple = ()
+        if use_feedback:
+            exemplars = miner_mod.mine_corrections(conn).exemplars
+
+        result = tier2_mod.run_tier2(
+            conn, provider, cfg, exemplars=exemplars, drive_id=None
+        )
+        events.emit(conn, "classify-tier2", slug, {**result, "exemplars": len(exemplars)})
         conn.commit()
+        fb = (
+            f" (with {len(exemplars)} mined FR-C7 exemplar(s))" if use_feedback else ""
+        )
         return [
-            f"Tier-2 on '{slug}': {result['trees']} ambiguous tree(s) dispositioned, "
+            f"Tier-2 on '{slug}'{fb}: {result['trees']} ambiguous tree(s) dispositioned, "
             f"{result['propagated']} member disposition(s) propagated, "
             f"{result['placed']} object(s) placed."
         ]
@@ -276,6 +293,7 @@ def run(
     tier2: bool = False,
     vision: bool = False,
     coverage: bool = False,
+    feedback: bool = False,
     json_output: bool = False,
 ) -> list[str]:
     """Dispatch the ``classify`` verb: Tier-1/Tier-2/vision run or coverage report."""
@@ -290,7 +308,7 @@ def run(
             raise click.ClickException(
                 "classify --tier2 needs a drive slug: 'classify <slug> --tier2'."
             )
-        return _run_tier2(config_path, slug)
+        return _run_tier2(config_path, slug, use_feedback=feedback)
     if vision:
         if not slug:
             raise click.ClickException(

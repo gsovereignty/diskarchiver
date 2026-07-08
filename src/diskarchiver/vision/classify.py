@@ -191,6 +191,11 @@ def classify_images(conn: sqlite3.Connection, provider, cfg, *, exemplars=()) ->
     for item in items:
         thumbnail = _read_thumbnail(staging_root, item["hash"])
         item["thumbnail"] = thumbnail  # model input = the thumbnail (FR-S10), not source
+        # Thread the mined FR-C7 exemplars onto the item the adapter reads (WR-03),
+        # so the rendered prompt matches the exemplar list folded into
+        # ``input_digest`` (FR-C5). NOTE: image transport itself (WR-04) is a
+        # separate, out-of-scope defect — this only keeps digest/render consistent.
+        item["exemplars"] = list(exemplars)
         item["input_digest"] = _input_digest(item, thumbnail, exemplars)
 
     written = 0

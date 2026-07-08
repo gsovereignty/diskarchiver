@@ -128,6 +128,12 @@ def _run_placement(
         return 0
 
     for item in items:
+        # Thread the mined FR-C7 exemplars onto the item the adapter reads
+        # (WR-03): the adapters render from ``item.get("exemplars", [])``, so the
+        # rendered prompt now matches EXACTLY the exemplar list folded into
+        # ``input_digest`` below — no digest/render divergence when exemplars are
+        # non-empty (FR-C5), and the feedback loop actually reaches the model.
+        item["exemplars"] = list(exemplars)
         item["excerpt"] = excerpt_mod.read_excerpt(cfg, item["hash"])  # FR-C3 CAS read
         item["input_digest"] = _input_digest("placement", item, exemplars)
 

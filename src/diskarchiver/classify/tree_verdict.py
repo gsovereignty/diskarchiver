@@ -136,6 +136,11 @@ def classify_ambiguous_trees(
         [(t["tree_hash"], t["total_bytes"]) for t in trees],
     )
     for tree in trees:
+        # Thread the mined FR-C7 exemplars onto the item the adapter reads (WR-03):
+        # the adapters render from ``item.get("exemplars", [])``, so the rendered
+        # prompt matches EXACTLY the exemplar list folded into ``input_digest`` —
+        # no digest/render divergence when exemplars are non-empty (FR-C5).
+        tree["exemplars"] = list(exemplars)
         tree["input_digest"] = _input_digest("disposition", tree, exemplars)
 
     results: list[dict] = []

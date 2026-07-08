@@ -318,6 +318,15 @@ def export(
     help="Report Tier-1 coverage (>=80% bar) + the D3-12 taxonomy-fit report (read-only).",
 )
 @click.option(
+    "--feedback",
+    "feedback",
+    is_flag=True,
+    default=False,
+    help="With --tier2: inject mined FR-C7 few-shot exemplars (from prior human "
+    "corrections) as additive prompt context so later batches improve. Exemplars "
+    "only — candidate Tier-1 rules stay human-approved, never auto-applied (§8.6.1).",
+)
+@click.option(
     "--json",
     "json_output",
     is_flag=True,
@@ -332,6 +341,7 @@ def classify(
     tier2: bool,
     vision: bool,
     coverage: bool,
+    feedback: bool,
     json_output: bool,
 ) -> None:
     """Run Tier-1/Tier-2/vision placement or report coverage (`--tier1`/`--tier2`/`--vision`)."""
@@ -345,6 +355,7 @@ def classify(
             tier2=tier2,
             vision=vision,
             coverage=coverage,
+            feedback=feedback,
             json_output=json_output,
         )
     )
