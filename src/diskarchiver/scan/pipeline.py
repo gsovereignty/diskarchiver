@@ -44,8 +44,8 @@ from . import hasher, signals, walk
 FILE_UPSERT_SQL = """
 INSERT INTO files
     (drive_id, first_scan_id, scan_id, path, path_raw, size, mtime, birthtime,
-     hash, mime, kind, exif, flags, error)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     hash, mime, kind, exif, flags, error, excluded_reason)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(drive_id, path) DO UPDATE SET
     scan_id=excluded.scan_id,
     path_raw=excluded.path_raw,
@@ -57,7 +57,8 @@ ON CONFLICT(drive_id, path) DO UPDATE SET
     kind=excluded.kind,
     exif=excluded.exif,
     flags=excluded.flags,
-    error=excluded.error
+    error=excluded.error,
+    excluded_reason=excluded.excluded_reason
 """
 
 
@@ -82,6 +83,7 @@ class ScanStats:
     files_skipped: int = 0  # already-finished paths skipped on a resumed generation
     bytes_hashed: int = 0
     errors: int = 0
+    excluded: int = 0  # regular files matched by an --exclude/[scan].exclude pattern
     halted: bool = False  # True if the health monitor halted THIS drive (FR-D5/D-12)
     halt_reason: str | None = None
 
@@ -100,6 +102,7 @@ def scan_drive(
     exif_batch=None,
     exif_executable: str | None = None,
     skip_paths: frozenset[str] | set[str] | None = None,
+    exclude=None,
     progress: bool = False,
     drive_label: str = "",
     progress_interval_s: float = 5.0,
@@ -118,6 +121,15 @@ def scan_drive(
     stays deterministic) but never re-hashed — the catalog row it already produced
     is left untouched. A ``None``/empty set means a fresh generation that hashes
     everything (genuine re-verification — no silent no-op, D-14).
+
+    ``exclude`` is an optional
+    :class:`~diskarchiver.scan.exclude.ExcludeMatcher` (or ``None``). A regular
+    file whose walk path matches is NEVER opened, hashed or sniffed: it still gets
+    a durable ``files`` row (``hash`` NULL, ``excluded_reason`` = the matcher's
+    reason) so it stays fully accounted for (G1 — exclusion is an explicit,
+    audited disposition, never a silent drop), and ``ScanStats.excluded`` counts
+    it. Exclusion is checked only for not-yet-done regular files (after the resume
+    fast-path) and never converts a walk-error entry into an exclusion.
 
     When ``sniff_signals`` is set (the default), each regular file's leading
     buffer is sniffed for MIME + text-encoding (``puremagic``, no re-open) and a
@@ -156,13 +168,27 @@ def scan_drive(
         mime: str | None = None
         kind: str | None = None
         exif_json: str | None = None
+        excluded_reason: str | None = None
         flags = entry.flags
+        # Exclusion is checked ONLY for a not-yet-done regular file with no
+        # walk-error: a matched path is recorded as an explicit, reason-tagged
+        # exclusion (hash NULL) and its bytes are NEVER opened/read/sniffed (G1 /
+        # NFR-1). A walk-error entry stays an error row (exclusion never masks an
+        # error); the resume fast-path above already skipped already-done paths.
+        if entry.error is None and entry.is_regular and exclude is not None:
+            excluded_reason = exclude.match(entry.path)
         if entry.error is not None:
             # Walk-time failure: record it (no hash) and do NOT feed the health
             # monitor a read-latency sample — a stat failure has no meaningful read
             # latency, and the monitor's consecutive-error logic is fed by hash-read
             # errors only (T-08-04 durable record without a spurious health trip).
             stats.errors += 1
+        elif excluded_reason is not None:
+            # An excluded regular file: it is enumerated and recorded (hash NULL,
+            # excluded_reason set) but its bytes are NEVER opened — no read, so no
+            # hash, no MIME/kind/exif sniff, and no read-latency sample fed to the
+            # health monitor (there is nothing to time). It counts as done (G1).
+            stats.excluded += 1
         elif entry.is_regular:
             t0 = time.perf_counter()
             errno: int | None = None
@@ -215,6 +241,7 @@ def scan_drive(
             exif_json,
             flags,
             error,
+            excluded_reason,
         )
         writer.submit(FILE_UPSERT_SQL, [row])
         # A health fault halts ONLY this drive's pipeline (D-12); the row just
@@ -232,7 +259,7 @@ def scan_drive(
         click.echo(
             f"{label}{stats.files_seen} files, {stats.bytes_hashed} bytes "
             f"({mib_s:.1f} MiB/s), {stats.errors} errors, "
-            f"{stats.files_skipped} resumed-skipped"
+            f"{stats.excluded} excluded, {stats.files_skipped} resumed-skipped"
         )
 
     source: Iterable[walk.WalkEntry] = walk.walk(root, platform)
