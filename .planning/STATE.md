@@ -101,7 +101,7 @@ Recent decisions affecting current work:
 
 [From .planning/todos/pending/ — ideas captured during sessions]
 
-None yet.
+- 2026-07-08 — Pre-scan survey to flag large dirs/files for exclusion (general): metadata-only survey pass before the real scan, surfacing biggest subtrees/files as `--exclude` candidates.
 
 ### Blockers/Concerns
 
