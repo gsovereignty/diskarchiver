@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-07-PLAN.md
-last_updated: "2026-07-07T15:45:09.250Z"
-last_activity: 2026-07-07 -- Completed 03-07-PLAN.md (1k-object pilot harness — runs a labelled slice through the real Tier-2 pipeline, scores the D3-10 asymmetric bar (ZERO unreviewed disposition false-skips; ~90% placement), builds the confidence reliability curve that CALIBRATES the two D3-11 thresholds, and projects the full-corpus wall-clock vs the NFR-7 336h ceiling from measured tokens/s; plus the FR-C7 miner turning tier='manual' corrections into a capped/coverage-balanced/deterministic exemplar block + human-gated candidate Tier-1 rules. All mock-verified; the LIVE 1k-object gate run is DEFERRED (no local endpoint) — see deferred-items.md)
+stopped_at: Completed 03-08-PLAN.md
+last_updated: "2026-07-08T01:25:38.530Z"
+last_activity: 2026-07-08 -- Completed 03-08-PLAN.md (SEPARABLE/de-scopable vision slice, D3-08: FR-S10 thumbnail sidecars from CAS bytes into destination staging/thumbs (never a source, sets objects.thumb) + FR-C6 coarse routing of EXIF-less images via the SAME localhost-only NFR-11 Provider — top-level bucket only, every row needs_review (D3-13). Blocking-human vision-model checkpoint resolved "write code, defer install, KEEP the slice": NOTHING installed/pulled/verified, no new dependency, [vision].enabled defaults OFF. FR-S10 complete (code+tests pass without an endpoint); FR-C6 code path only — live vision run DEFERRED, see deferred-items.md)
 progress:
   total_phases: 7
   completed_phases: 1
   total_plans: 36
-  completed_plans: 33
-  percent: 92
+  completed_plans: 34
+  percent: 94
 ---
 
 # Project State
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-07-06)
 ## Current Position
 
 Phase: 3
-Plan: 9 plans, 7 complete (03-01, 03-02, 03-03, 03-04, 03-05, 03-06, 03-07)
+Plan: 9 plans, 8 complete (03-01, 03-02, 03-03, 03-04, 03-05, 03-06, 03-07, 03-08)
 Status: Executing
-Last activity: 2026-07-07 -- Completed 03-07-PLAN.md (1k-object pilot harness runs a labelled slice through the real Tier-2 pipeline and scores the D3-10 asymmetric bar (ZERO unreviewed disposition false-skips; ~90% placement), builds the confidence reliability curve that CALIBRATES the two D3-11 thresholds, and projects the full-corpus wall-clock vs the NFR-7 336h ceiling from measured tokens/s; plus the FR-C7 miner turning tier='manual' corrections into a capped/coverage-balanced/deterministic exemplar block + human-gated candidate Tier-1 rule proposals. All mock-verified; the LIVE 1k-object gate run is DEFERRED — no local endpoint in this environment, see deferred-items.md)
+Last activity: 2026-07-08 -- Completed 03-08-PLAN.md (SEPARABLE/de-scopable vision slice, D3-08: FR-S10 thumbnail sidecars from CAS bytes into destination staging/thumbs (never a source, sets objects.thumb) + FR-C6 coarse routing of EXIF-less images via the SAME localhost-only NFR-11 Provider — top-level bucket only, every row needs_review (D3-13). Blocking-human vision-model checkpoint resolved "write code, defer install, KEEP the slice": NOTHING installed/pulled/verified, no new dependency, [vision].enabled defaults OFF. FR-S10 complete (code+tests pass without an endpoint); FR-C6 code path only — live vision run DEFERRED, see deferred-items.md)
 
-Progress: [█████████░] 92%
+Progress: [█████████░] 94%
 
 ## Performance Metrics
 

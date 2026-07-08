@@ -154,7 +154,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Wave 7** *(SEPARABLE / de-scopable)*
 
-- [ ] 03-08-PLAN.md — Vision slice: FR-S10 thumbnails (CAS→sidecar) + FR-C6 vision classify; blocking-human vision-model install + OR-5 de-scope decision
+- [x] 03-08-PLAN.md — Vision slice: FR-S10 thumbnails (CAS→sidecar) + FR-C6 vision classify; blocking-human vision-model install + OR-5 de-scope decision
 
 **Wave 8**
 
@@ -232,7 +232,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Walking Skeleton (M0) | 11/11 | Complete    | 2026-07-06 |
 | 2. Disposition, Ingest & Dedup (M1) | 0/TBD | Not started | - |
-| 3. Classification (M2) | 7/9 | In Progress|  |
+| 3. Classification (M2) | 8/9 | In Progress|  |
 | 4. Archive (M3) | 0/TBD | Not started | - |
 | 5. Photos (M4) | 0/TBD | Not started | - |
 | 6. Retirement (M5) | 0/TBD | Not started | - |

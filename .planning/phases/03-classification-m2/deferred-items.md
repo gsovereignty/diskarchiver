@@ -66,3 +66,37 @@ The user MUST, after completing the 5 runtime-install steps above:
 Disposition: **Deferred to a manual user run** — the M2 gate human-check. The pilot
 machinery is complete and mock-verified; the live pass produces the actual gate
 evidence. NFR-7 remains NOT validated live (estimator/projection code path only).
+
+## 03-08 Task 2 — DEFERRED vision-model install + live vision run (blocking-human)
+
+The 03-08 package-legitimacy checkpoint (Task 2: verify + pull a second, vision-capable
+local model + the OR-5 de-scope decision) was resolved **"write code, defer model
+install — KEEP the slice"**. The whole vision slice is written and mock-verified; NO
+vision model was installed, pulled, or verified, and NO new dependency was added. The
+vision adapter path reaches the model ONLY through the existing localhost-only
+`get_provider` guard (DD-12/V9/T-3-02) — no cloud egress. `[vision].enabled` defaults
+OFF, so the slice is inert until the user opts in.
+
+**FR-C6 is NOT validated live** — only its code path exists (mock-verified). **FR-S10
+(thumbnail sidecar) IS complete** — its code + tests pass without any endpoint (the
+`@slow` real-binary thumbnail test runs when exiftool/sips/ffmpeg are present and skips
+cleanly otherwise). No live vision integration test exists (there is no endpoint here);
+the coarse-routing tests all run against the deterministic mock.
+
+The user MUST, after completing the 03-06 runtime-install steps and only if the OR-5
+cost/benefit justifies keeping the slice:
+
+1. Verify a vision-capable model tag on ollama.com/library (or the MLX vision model's
+   official card) — confirm provenance; the tag shipped in code is an `[ASSUMED-vision]`
+   placeholder, never presented as verified. Pull/serve it on localhost ONLY.
+2. Set the confirmed tag in `[vision].model` and turn on `[vision].enabled = true`.
+3. Confirm the provider `probe()` reports `vision = True` for that model.
+4. Run `uv run diskarchiver classify <slug> --vision` on a small EXIF-less subset and
+   review the OR-5 numbers (added GB for thumbnails, added ingest-hours, accuracy delta
+   vs no-vision on the EXIF-less population).
+5. Decide per D3-08: KEEP the slice (calibrate any vision confidence threshold from the
+   review) or DE-SCOPE it (set `[vision].enabled = false` — the rest of Phase 3 is
+   unaffected). Both are acceptable.
+
+Disposition: **Deferred to a manual user run** — end-of-phase human-check alongside the
+pilot. Nothing was installed, pulled, or claimed verified in the 03-08 execution run.
