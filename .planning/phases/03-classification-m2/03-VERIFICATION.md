@@ -1,213 +1,166 @@
 ---
 phase: 03-classification-m2
-verified: 2026-07-08T00:00:00Z
-status: gaps_found
-score: 4/5 must-haves verified (2 partial with material warnings)
+verified: 2026-07-08T12:00:00Z
+status: human_needed
+score: 5/5 must-haves verified (all required truths code-complete; NFR-7's live pilot half remains a pre-flagged human step)
 overrides_applied: 0
-gaps:
-  - truth: "Manual corrections compile into few-shot examples / new rules that improve later batches (FR-C7, ROADMAP SC-4)"
-    status: partial
-    reason: >
-      The candidate-Tier-1-rule half of FR-C7 works end-to-end (mine_corrections
-      proposes rules, human approves into categories.toml — never auto-applied).
-      The few-shot-exemplar half is code-complete but functionally inert and
-      NOT gated on the deferred live LLM: (1) no CLI/orchestration path exists
-      anywhere that takes feedback.miner.mine_corrections(...).exemplars and
-      passes them into classify/tier2.run_tier2, classify/tree_verdict.classify_ambiguous_trees,
-      or vision/classify.classify_images — every real call site invokes these
-      with the exemplars default of () (src/diskarchiver/commands/classify.py:125,
-      src/diskarchiver/classify/pilot.py:175); (2) even if a caller passed
-      exemplars, the adapters render the prompt from `item.get("exemplars", [])`
-      (src/diskarchiver/llm/adapters/openai_compat.py:118,
-      src/diskarchiver/llm/adapters/ollama_native.py:112) but no orchestrator
-      ever sets `item["exemplars"]` — only the digest/prompt_version computation
-      uses the real exemplars list (src/diskarchiver/classify/tier2.py:60-62,132;
-      src/diskarchiver/classify/tree_verdict.py:69-71,139;
-      src/diskarchiver/vision/classify.py:133-135,194). This is the code-review's
-      WR-03 finding. Both defects are reproducible today against the deterministic
-      MockProvider — fixing and testing this does NOT require the deferred live
-      LLM install, so it is a real gap, not a deferred item.
-    artifacts:
-      - path: "src/diskarchiver/classify/tier2.py"
-        issue: "run_tier2() computes _input_digest with real exemplars but never threads item[\"exemplars\"] before calling run_batch; no caller passes exemplars= from feedback.miner output"
-      - path: "src/diskarchiver/classify/tree_verdict.py"
-        issue: "classify_ambiguous_trees() has the same digest/render divergence for tree items"
-      - path: "src/diskarchiver/vision/classify.py"
-        issue: "classify_images() has the same digest/render divergence for vision items"
-      - path: "src/diskarchiver/commands/classify.py"
-        issue: "_run_tier2() calls tier2_mod.run_tier2(conn, provider, cfg, drive_id=None) with no exemplars argument and no CLI flag/mechanism to supply mined exemplars from a prior pilot --feedback run"
-      - path: "src/diskarchiver/llm/adapters/openai_compat.py"
-        issue: "_build_payload renders prompt from item.get(\"exemplars\", []) — always empty since no item ever gets that key set"
-      - path: "src/diskarchiver/llm/adapters/ollama_native.py"
-        issue: "same pattern as openai_compat.py"
-    missing:
-      - "Thread item[\"exemplars\"] = list(exemplars) before every adapter call site in tier2.py / tree_verdict.py / vision/classify.py so the recorded input_digest matches exactly what was rendered (fixes WR-03)"
-      - "Add a CLI mechanism (flag or file) that lets `classify --tier2` (and/or `pilot`) load mined exemplars — e.g. serialize feedback.miner.mine_corrections() output to a file, or re-query it live and pass into run_tier2(exemplars=...) — so the feedback loop actually closes the 'improve later batches' promise of FR-C7 / NFR-7 ROADMAP SC-4"
-      - "A unit test proving a mined exemplar block, once supplied, actually appears in the rendered prompt sent to the (mock) adapter and matches the recorded input_digest"
+re_verification:
+  previous_status: gaps_found
+  previous_score: 4/5 (FR-C7 failed; WR-01/WR-02/WR-05 warnings on otherwise-verified truths)
+  gaps_closed:
+    - "FR-C7 few-shot exemplar half: item[\"exemplars\"] is now threaded onto every batch item in tier2._run_placement, tree_verdict.classify_ambiguous_trees, and vision.classify_images BEFORE the provider call — digest/render divergence (WR-03) closed; a real CLI path (`classify <slug> --tier2 --feedback`) sources mined exemplars from feedback.miner.mine_corrections and injects them (commit 8b389fc, tests/unit/test_exemplar_wiring.py)."
+    - "WR-01: 0.0.0.0 removed from llm/__init__.py's _LOCAL_HOSTS — the authoritative factory guard now matches the two real adapters' strict {localhost, 127.0.0.1, ::1} set (commit 9fe9069, test_get_provider_rejects_wildcard_0_0_0_0)."
+    - "WR-02: placement_rules.py path-token matching is now whole-path-segment, not unbounded substring — 'tax' no longer matches 'taxonomy'/'syntax'; plural 'invoices' explicitly enumerated to preserve the existing legitimate route (commit bfcd68a, test_path_token_matches_whole_segment_not_substring)."
+    - "WR-05: tree_verdict.propagate now scans multi-tree sightings with ORDER BY hash, tree_instance_id and selects the deterministic lowest-governing-tree id, closing the FR-C5 re-run non-determinism for objects belonging to >1 skip tree (commit ff7fd31, test_multi_tree_member_confidence_is_deterministic)."
+  gaps_remaining: []
+  regressions: []
 deferred:
-  - truth: "1k-object pilot against the local endpoint validates the NFR-7 full-corpus ≤~2-week wall-clock projection"
-    addressed_in: "Manual human-check (documented in deferred-items.md, 03-06/03-07 Task 2)"
-    evidence: "Deliberately deferred at a blocking-human checkpoint — no local LLM endpoint installed in this environment; pilot harness + estimator are complete and mock-verified; NFR-7 explicitly NOT marked complete pending the live run."
+  - truth: "1k-object pilot against the local endpoint validates the NFR-7 full-corpus <=~2-week wall-clock projection"
+    addressed_in: "Manual human-check (deferred-items.md, 03-06/03-07 Task 2) — unchanged by this gap-closure pass"
+    evidence: "No local LLM endpoint installed in this environment; pilot harness + estimator are complete and mock-verified; NFR-7 explicitly not marked complete pending the live run."
   - truth: "Two real local adapters (OpenAI-compatible + native Ollama) produce identical catalog effects on the same input (NFR-11 live parity)"
-    addressed_in: "Manual human-check (documented in deferred-items.md, 03-06 Task 2)"
-    evidence: "test_two_adapter_parity.py is @pytest.mark.slow and skips cleanly with no reachable localhost endpoint; deferred pending runtime install."
-  - truth: "Vision-assisted classification for unlabelled images works against a live vision-capable model (FR-C6, optional/stretch)"
-    addressed_in: "Manual human-check (documented in deferred-items.md, 03-08 Task 2) — plus a real code defect (see Warnings)"
-    evidence: "[vision].enabled defaults off; no vision model installed in this environment; the OR-5 keep/de-scope decision is explicitly deferred."
+    addressed_in: "Manual human-check (deferred-items.md, 03-06 Task 2) — unchanged"
+    evidence: "test_two_adapter_parity.py is @pytest.mark.slow and skips cleanly with no reachable localhost endpoint."
+  - truth: "Vision-assisted classification for unlabelled images works against a live vision-capable model, AND the image-transport gap (WR-04) is fixed (FR-C6, optional/stretch)"
+    addressed_in: "Manual human-check (deferred-items.md, 03-08 Task 2) — WR-04 explicitly LEFT OUT of this gap-closure pass by instruction"
+    evidence: "[vision].enabled defaults off; no vision model installed; vision/classify.py's _build_payload transport gap (image bytes never sent) is untouched and documented as an independent, still-open optional-stretch defect."
   - truth: "Parquet export via pyarrow (FR-Q5 optional path)"
-    addressed_in: "Manual human-check (documented in deferred-items.md, 03-09 Task 2)"
-    evidence: "pyarrow was deliberately not installed/verified; JSON/CSV (the required zero-dep path) are complete and tested; parquet raises a clean ClickException."
+    addressed_in: "Manual human-check (deferred-items.md, 03-09 Task 2) — unchanged"
+    evidence: "pyarrow deliberately not installed/verified; JSON/CSV (required zero-dep path) complete and tested."
 human_verification:
   - test: "Run the 5-step local-runtime install (deferred-items.md, 03-06) then `uv run diskarchiver pilot --labelled <1k-slice.json> --json` against a real endpoint"
-    expected: "ZERO unreviewed disposition false-skips, ≈90% correct placement bucket, and projected_wall_clock_hours within the 336h NFR-7 ceiling"
+    expected: "ZERO unreviewed disposition false-skips, ~90% correct placement bucket, and projected_wall_clock_hours within the 336h NFR-7 ceiling"
     why_human: "Requires a real local LLM endpoint, a real labelled 1k-object slice, and human judgment reviewing the D3-10 bars — cannot be produced by static analysis or the deterministic mock."
   - test: "After runtime install, run `uv run pytest tests/integration/test_two_adapter_parity.py -m slow` against both a real OpenAI-compatible endpoint and a real Ollama endpoint"
     expected: "Both adapters route identical disposition/category/skip_reason/needs_review decisions for the same batch (NFR-11 portability)"
     why_human: "Needs two real running local model servers; currently skips cleanly with no endpoint reachable."
-  - test: "If pursuing FR-C6: install a vision-capable model, set [vision].enabled=true, run `classify <slug> --vision`, and inspect whether the fix for WR-04 (image transport) has been applied before trusting any vision-tagged verdict"
-    expected: "Either the image-transport gap (WR-04) is fixed and verdicts reflect real image content, or the OR-5 decision is to de-scope the slice"
-    why_human: "Cost/benefit judgment (OR-5) plus a code fix decision; currently a live run would silently produce metadata-only guesses under a 'vision' source tag."
-  - test: "Decide whether to fix WR-01 (drop 0.0.0.0 from the factory's _LOCAL_HOSTS in src/diskarchiver/llm/__init__.py) before shipping a Tier-2 pass with a config-selected provider"
-    expected: "The shared factory guard matches the same strict {localhost, 127.0.0.1, ::1} set the two real adapters already enforce"
-    why_human: "Currently defended-in-depth (both real adapters reject 0.0.0.0 independently) so not exploitable today, but the authoritative guard's doc claim (\"admits no remote endpoints, ever\") is factually wrong and any future adapter would inherit the hole."
+  - test: "If pursuing FR-C6: fix WR-04 (image transport — thumbnail bytes are read but never placed in the adapter's request payload) BEFORE installing a vision-capable model and trusting any vision-tagged verdict"
+    expected: "Either WR-04 is fixed and a live vision run reflects real image content, or the OR-5 decision is to de-scope the slice"
+    why_human: "Cost/benefit judgment (OR-5) plus a code-fix decision that was explicitly out of scope for this gap-closure pass; currently a live run would silently produce metadata-only guesses under a 'vision' source tag."
 ---
 
-# Phase 3: Classification (M2) Verification Report
+# Phase 3: Classification (M2) Verification Report — Re-Verification
 
 **Phase Goal:** Classify the unique-object remainder into taxonomy placements via deterministic
 Tier-1 rules then a local-only LLM, with full per-classification auditability and validated
 compute ceiling.
 **Verified:** 2026-07-08
-**Status:** gaps_found
-**Re-verification:** No — initial verification
+**Status:** human_needed
+**Re-verification:** Yes — after gap closure (previous verdict: `gaps_found`, 2026-07-08)
 
-> **Note on tool-output injection during this verification:** while gathering context, a
-> `cat deferred-items.md` shell call returned trailing content that impersonated system
-> reminders (a fake "date changed" notice, fake MCP server instructions, and a fake "Auto Mode
-> Active" directive) appended after the legitimate file text. This was not part of the actual
-> file on disk in any way that affects this report — it was disregarded as a prompt-injection
-> attempt and had no effect on the findings below. Flagging it here for visibility.
+## Summary of Change Since Prior Verification
+
+The prior verification (`gaps_found`) identified one genuine, fixable code gap (FR-C7's
+few-shot-exemplar half, WR-03) and three warnings on otherwise-verified truths (WR-01, WR-02,
+WR-05). All four were fixed in four atomic commits (`9fe9069`, `bfcd68a`, `ff7fd31`, `8b389fc`)
+documented in `03-GAPFIX-SUMMARY.md`. This re-verification re-read every changed file directly
+(not the SUMMARY's prose) and re-ran the full non-slow test suite.
+
+**Verdict: all four gaps are genuinely closed in the codebase, not just claimed.** No regressions
+were introduced. The remaining open items are the same four deliberately-deferred live-endpoint
+verifications already documented in `deferred-items.md` before this pass — they are unaffected by
+(and out of scope for) this gap-closure round, per explicit instruction (WR-04/vision transport
+was intentionally left untouched).
 
 ## Goal Achievement
 
-### Observable Truths
+### Observable Truths (Updated)
 
-| # | Truth | Status | Evidence |
-|---|-------|--------|----------|
-| 1 | User-editable versioned taxonomy + Tier-1 deterministic rules cover ≥80% of unique objects, re-runnable/auditable, every hit records `rule_id` (FR-C1/C2) | ✓ VERIFIED (1 warning) | `config/categories.toml` (versioned, `load_rule_pack`), `config/taxonomy.md`, `classify/placement_rules.py` (`ON CONFLICT(hash,stage,tier,source)` idempotent upsert, closed `NINE_BUCKETS` guard), `classify/coverage.py::tier1_coverage` (`meets_target = coverage_pct >= 80.0`). All exercised by green tests. **Warning (WR-02):** `placement_rules.py:131` matches `_PATH_DOC_TOKENS` as unbounded substrings (`"tax"` matches `taxonomy`/`taxi`/`syntax`), silently mis-routing objects under incidentally-named directories — degrades but does not break the mechanical coverage bar. |
-| 2 | Tier-2 local-LLM classification over a pluggable local-only provider (OpenAI-compatible + native Ollama); structured outputs w/ confidence; below-threshold → review; low-confidence disposition defaults `keep`, never a silent skip (FR-C3/C4, NFR-11) | ✓ VERIFIED (1 warning) | `llm/protocol.py` (Provider protocol), `llm/schema.py`+`llm/validate.py` (closed-enum gate), `classify/tree_verdict.py::_tree_verdict_row` (keep-default confirmed correct by code review), `llm/adapters/openai_compat.py` + `ollama_native.py` (real, localhost-only, `_LOCAL_HOSTS={"localhost","127.0.0.1","::1"}`). 490 unit/integration tests green; two-adapter parity IT present and skips cleanly (no live endpoint). **Warning (WR-01):** the shared factory guard `llm/__init__.py:36` sets `_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})` and calls it "Loopback hostnames" — `0.0.0.0` is not loopback. Defended in depth today (both real adapters use the stricter set independently), so no live exploit, but the authoritative guard's own contract is violated. |
-| 3 | Every classification records tier, `rule_id \| model+prompt_version`, `input_digest`, timestamp — full auditability + re-run idempotency (FR-C5) | ✓ VERIFIED for the default (no-exemplar) path, ⚠ narrowed by 2 real defects | `tests/unit/test_classification_idempotency.py` passes: a re-run with unchanged inputs reproduces byte-identical rows; resume-from-batch works. **However:** (a) WR-03 — `_input_digest` is computed from the real exemplar list but the adapters render from `item.get("exemplars", [])`, which is never populated by any orchestrator, so the recorded digest would diverge from the actual rendered input the moment exemplars are non-empty (currently latent only because every call site passes `exemplars=()`); (b) WR-05 — `tree_verdict.py:225-236`'s sightings query has no `ORDER BY` and `governing.setdefault(...)` captures the first-iterated skip tree's `confidence`/`input_digest` for an object belonging to more than one skip tree — SQLite does not guarantee stable iteration order across runs, so a re-run for a multi-tree-member object can record a different (though still correctly-`keep`-dominated) `confidence`/`input_digest`. This is a real re-run idempotency gap for a reachable (not hypothetical) scenario. |
-| 4a | A 1k-object pilot against the local endpoint validates the NFR-7 ≤~2-week wall-clock projection (NFR-7) | ? DEFERRED — human verification required | `classify/pilot.py` (run/score/calibrate/project), `llm/estimate.py` (FR-C8 projection math) exist and are fully green against `MockProvider`. No live 1k-object pilot was run — no local LLM endpoint in this environment (deliberate, documented in `deferred-items.md`). NFR-7 is explicitly NOT marked complete. This is a legitimate, previously-flagged deferral, not a silent gap. |
-| 4b | Manual corrections compile into few-shot examples / new rules that improve later batches (FR-C7) | ✗ FAILED (partial) | `feedback/miner.py::mine_corrections` is read-only, deterministic, and tested (`test_feedback_miner.py` green); the **candidate-Tier-1-rule** half is real and correctly human-gated (`pilot --feedback` surfaces proposals; nothing auto-applied). The **few-shot-exemplar** half is non-functional end-to-end: no code path anywhere passes mined exemplars into `run_tier2`/`classify_ambiguous_trees`/`classify_images` (every real call site uses the `exemplars=()` default — `commands/classify.py:125`, `classify/pilot.py:175`), and even if one did, the adapters would still render an empty exemplar block (WR-03: `item["exemplars"]` is never set on the item dict the adapter reads). This is fixable and testable today against the mock provider — it is **not** blocked by the deferred live-LLM install, so it is scored as a gap rather than a deferral. |
-| 5 | Path-provenance aggregation per object (ranked directory names) available as a classification input signal (FR-Q4) | ✓ VERIFIED | `classify/provenance.py::ranked_dirs` (read-only, `GROUP BY hash`), wired into `llm/batch.py:171` (`directories = [d for d, _n in provenance.ranked_dirs(conn, h)]`) — feeds real Tier-2 placement items, not just standing alone. |
+| # | Truth | Prior Status | Current Status | Evidence |
+|---|-------|--------------|-----------------|----------|
+| 1 | User-editable versioned taxonomy + Tier-1 deterministic rules cover >=80% of unique objects, re-runnable/auditable, every hit records `rule_id` (FR-C1/C2) | VERIFIED (1 warning: WR-02) | ✓ VERIFIED — warning closed | `placement_rules.py:139-166` (`classify_object`) now splits `parent_dirs` into path components and matches `_PATH_DOC_TOKENS` against whole segments (`if token in components`), not substrings. `test_path_token_matches_whole_segment_not_substring` proves `taxonomy`/`syntax`/`paralegal` no longer false-match while real segment hits (`tax`, `records/2023/tax`) still place. Plural `invoices` explicitly enumerated in `_PATH_DOC_TOKENS` alongside `invoice` to preserve the m1 fixture's legitimate route. |
+| 2 | Tier-2 local-LLM classification over a pluggable local-only provider; structured outputs w/ confidence; below-threshold -> review; low-confidence disposition defaults `keep`, never a silent skip (FR-C3/C4, NFR-11) | VERIFIED (1 warning: WR-01) | ✓ VERIFIED — warning closed | `llm/__init__.py:39` — `_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})`, `0.0.0.0` removed. `test_get_provider_rejects_wildcard_0_0_0_0` asserts the wildcard is absent and rejected via both `base_url` and `host` config forms, for both `openai_compat` and `ollama` provider names. The factory guard now matches the two real adapters' independently-stricter sets exactly — no more contradiction between the guard's docstring ("admits no remote endpoints, ever") and its actual set. |
+| 3 | Every classification records tier, `rule_id \| model+prompt_version`, `input_digest`, timestamp — full auditability + re-run idempotency (FR-C5) | VERIFIED for default path, narrowed by WR-03 + WR-05 | ✓ VERIFIED — both live defects closed | **WR-03 (digest/render divergence):** `tier2.py::_run_placement` line 136, `tree_verdict.py::classify_ambiguous_trees` line 143, `vision/classify.py::classify_images` line 198 all now set `item["exemplars"] = list(exemplars)` immediately before computing `_input_digest`/calling `run_batch` — both real adapters (`openai_compat.py:118`, `ollama_native.py:112`) render from that exact same `item.get("exemplars", [])`, so render == digest by construction. `test_mined_exemplars_reach_prompt_and_match_input_digest` and `test_real_adapter_renders_the_threaded_exemplars` prove this against the mock AND against the real `OpenAICompatProvider._build_payload` (no network). **WR-05 (non-deterministic multi-tree confidence/digest):** `tree_verdict.py::propagate` line 235-238 now runs the sightings scan with explicit `ORDER BY hash, tree_instance_id` and lines 246-250 track `governing_tid` to keep only the LOWEST tree_instance_id per hash, deterministically. `test_multi_tree_member_confidence_is_deterministic` seeds an object under two skip trees with distinct confidences (0.91 vs 0.99) and asserts the propagated row always records TreeAlpha's (the lower id's) values, reproducibly. |
+| 4a | A 1k-object pilot against the local endpoint validates the NFR-7 <=~2-week wall-clock projection (NFR-7) | DEFERRED — human verification required | ? DEFERRED — unchanged | No live endpoint in this environment; `classify/pilot.py` + `llm/estimate.py` remain fully green against `MockProvider`. Legitimate, pre-flagged, out-of-scope-for-this-pass deferral (unaffected by the gap-closure commits). |
+| 4b | Manual corrections compile into few-shot examples / new rules that improve later batches (FR-C7) | ✗ FAILED (partial) | ✓ VERIFIED | Both halves now real and wired: (a) candidate-Tier-1-rule half unchanged, correctly human-gated via `pilot --feedback`; (b) exemplar half: `commands/classify.py::_run_tier2` (lines 133-139) sources `exemplars = miner_mod.mine_corrections(conn).exemplars` when `use_feedback=True` and passes them into `tier2_mod.run_tier2(..., exemplars=exemplars)`; `cli.py` exposes this as `classify <slug> --tier2 --feedback` (lines 320-328); the run event records `"exemplars": len(exemplars)`. Confirmed end-to-end (mined corrections -> rendered prompt -> matching input_digest) by `tests/unit/test_exemplar_wiring.py`, both new tests passing. |
+| 5 | Path-provenance aggregation per object (ranked directory names) available as a classification input signal (FR-Q4) | ✓ VERIFIED | ✓ VERIFIED — unchanged | `classify/provenance.py::ranked_dirs`, wired into `llm/batch.py:171`. No change in this pass; re-confirmed still wired and unaffected by the gap-closure commits. |
 
-**Score:** 4/5 truths cleanly verified; 1 (FR-C7) fails on a currently-fixable code gap; NFR-7's live half is a legitimate pre-flagged deferral.
+**Score:** 5/5 required truths now cleanly verified in code (up from 4/5). NFR-7's live-pilot half remains a legitimate, unaffected, pre-flagged human-verification deferral — not a gap.
 
-### Deferred Items
-
-Explicitly documented, deliberate deferrals (`deferred-items.md`) — not counted as gaps.
+### Deferred Items (Unchanged by This Pass)
 
 | # | Item | Addressed In | Evidence |
 |---|------|-------------|----------|
 | 1 | Live 1k-object pilot / NFR-7 ceiling validation | Manual human-check | No local LLM endpoint in this environment; estimator/code path complete and mock-verified |
 | 2 | Live two-adapter (OpenAI-compat vs Ollama) parity proof | Manual human-check | `test_two_adapter_parity.py` `@pytest.mark.slow`, skips cleanly |
-| 3 | Live vision-model install + OR-5 keep/de-scope decision (FR-C6, optional) | Manual human-check | `[vision].enabled` defaults off; no vision model installed |
+| 3 | Live vision-model install + OR-5 keep/de-scope decision + WR-04 image-transport fix (FR-C6, optional) | Manual human-check | `[vision].enabled` defaults off; no vision model installed; WR-04 explicitly out of scope for this gap-closure pass by instruction |
 | 4 | Parquet export via `pyarrow` (FR-Q5 optional path) | Manual human-check | JSON/CSV (required) complete; parquet raises clean `ClickException` when pyarrow absent |
 
-### Required Artifacts
+### Required Artifacts (Delta Only — Files Touched by Gap Closure)
 
-| Artifact | Expected | Status | Details |
-|----------|----------|--------|---------|
-| `config/categories.toml` | FR-C2 Tier-1 seed, versioned, `tier1_category_map` | ✓ VERIFIED | version=1, `load_rule_pack`-compatible, `tier1_category_map` present (4 hits) |
-| `config/taxonomy.md` | D3-12 frozen nine top-level buckets | ✓ VERIFIED | 91 lines, present |
-| `src/diskarchiver/classify/placement_rules.py` | FR-C2 Tier-1 engine | ✓ VERIFIED (WR-02 warning) | `ON CONFLICT(hash, stage, tier, source)`, `NINE_BUCKETS` closed guard |
-| `src/diskarchiver/classify/provenance.py` | FR-Q4 ranked-dir aggregation | ✓ VERIFIED + WIRED | `ranked_dirs`, consumed by `llm/batch.py` |
-| `src/diskarchiver/classify/coverage.py` | FR-C2 ≥80% harness + D3-12 fit report | ✓ VERIFIED | `meets_target = coverage_pct >= 80.0` |
-| `src/diskarchiver/llm/protocol.py` | NFR-11 Provider protocol + Capabilities | ✓ VERIFIED | probe/classify_batch/estimate_run, fail-safe defaults |
-| `src/diskarchiver/llm/schema.py` / `validate.py` | Single FR-C4 schema source, closed-enum validator | ✓ VERIFIED | GBNF + JSON-schema from one source |
-| `src/diskarchiver/llm/__init__.py` (`get_provider`) | NFR-11 single access path, local-only guard | ⚠ ORPHANED CONTRACT BUG | `_LOCAL_HOSTS` wrongly includes `0.0.0.0` (WR-01) |
-| `src/diskarchiver/llm/adapters/openai_compat.py`, `ollama_native.py` | Real localhost-only adapters | ✓ VERIFIED | Strict `{localhost,127.0.0.1,::1}` guard at construction; parity IT present, skips cleanly |
-| `src/diskarchiver/classify/tier2.py`, `tree_verdict.py` | FR-C3/C4/C5/C9 orchestration | ✓ VERIFIED (WR-03/WR-05 caveats) | idempotency test green; exemplar threading and multi-tree ordering are the two live defects |
-| `src/diskarchiver/classify/excerpt.py` | FR-C3 bounded CAS excerpt | ✓ VERIFIED | `cas_object_path`-based, no source read |
-| `src/diskarchiver/llm/estimate.py` | FR-C8 estimator + hard caps | ✓ VERIFIED | `projected_wall_clock_hours`, `within_nfr7` |
-| `src/diskarchiver/classify/pilot.py` | NFR-7/FR-C7 pilot harness | ✓ VERIFIED (mock-only) | run/score/calibrate/project all present and tested |
-| `src/diskarchiver/feedback/miner.py` | FR-C7 exemplar + candidate-rule miner | ⚠ HALF-ORPHANED | Candidate rules wired to human review surface; exemplars produced but never consumed anywhere (WR-03 + no caller) |
-| `src/diskarchiver/vision/thumbnails.py` | FR-S10 thumbnail sidecars | ✓ VERIFIED | CAS→sidecar, `objects.thumb` flip, gated off by default |
-| `src/diskarchiver/vision/classify.py` | FR-C6 vision routing | ⚠ STUB-LIKE (non-functional) | Reads thumbnail bytes and folds into digest, but `_build_payload` in both adapters never transmits the image (WR-04) — a "vision" verdict is actually metadata-only |
-| `src/diskarchiver/commands/export.py` | FR-Q5 JSON/CSV/parquet export | ✓ VERIFIED | JSON/CSV zero-dep and tested; parquet clean-error behind optional `pyarrow` |
+| Artifact | Prior Status | Current Status | Details |
+|----------|--------------|-----------------|---------|
+| `src/diskarchiver/llm/__init__.py` | ⚠ ORPHANED CONTRACT BUG (WR-01) | ✓ VERIFIED | `_LOCAL_HOSTS` now `{"localhost", "127.0.0.1", "::1"}`; docstring comment updated to explain the WR-01 fix inline |
+| `src/diskarchiver/classify/placement_rules.py` | ✓ VERIFIED (WR-02 warning) | ✓ VERIFIED | Whole-segment token matching (`components` set built from split parent paths); `_PATH_DOC_TOKENS` gains explicit `invoices` plural |
+| `src/diskarchiver/classify/tier2.py` | ✓ VERIFIED (WR-03 caveat) | ✓ VERIFIED | `_run_placement` threads `item["exemplars"]` before `_input_digest`/`run_batch` |
+| `src/diskarchiver/classify/tree_verdict.py` | ✓ VERIFIED (WR-03/WR-05 caveats) | ✓ VERIFIED | `classify_ambiguous_trees` threads `item["exemplars"]`; `propagate` adds `ORDER BY hash, tree_instance_id` + lowest-governing-tree selection |
+| `src/diskarchiver/vision/classify.py` | ⚠ STUB-LIKE (WR-03 caveat + WR-04) | ⚠ STUB-LIKE (WR-04 only) | `classify_images` now threads `item["exemplars"]` (digest/render consistent); WR-04 (image bytes never transmitted to the adapter) is UNCHANGED and remains a known, documented, out-of-scope-for-this-pass defect |
+| `src/diskarchiver/feedback/miner.py` | ⚠ HALF-ORPHANED | ✓ WIRED | `mine_corrections(conn).exemplars` is now consumed by `commands/classify.py::_run_tier2` via the new `--feedback` flag |
+| `src/diskarchiver/commands/classify.py` | Named as missing-mechanism artifact | ✓ VERIFIED | `_run_tier2(..., use_feedback: bool = False)` sources and threads mined exemplars; `run()` dispatches the new `feedback` parameter |
+| `src/diskarchiver/cli.py` | N/A | ✓ VERIFIED | New `--feedback` flag on the `classify` verb (lines 320-328), correctly scoped to work with `--tier2` |
 
-### Key Link Verification
+All other artifacts from the prior verification (`config/categories.toml`, `config/taxonomy.md`, `classify/coverage.py`, `llm/protocol.py`, `llm/schema.py`/`validate.py`, adapters, `classify/excerpt.py`, `llm/estimate.py`, `classify/pilot.py`, `vision/thumbnails.py`, `commands/export.py`) are unchanged by this pass and remain at their prior verified status.
 
-| From | To | Via | Status | Details |
-|------|----|----|--------|---------|
-| `config/categories.toml` | `config.load_rule_pack` | tomllib parse + content_hash | ✓ WIRED | |
-| `classify/placement_rules.py` | `classifications` table | DELETE-then-UPSERT, `source='rule:<id>'` | ✓ WIRED | |
-| `classify/provenance.py` | `llm/batch.py` (Tier-2 items) | `ranked_dirs(conn, h)` | ✓ WIRED | Confirms FR-Q4 truly feeds classification, not just standalone |
-| `cli.py` | `commands/classify.py` | lazy import + `_echo(impl.run(...))` | ✓ WIRED | |
-| `feedback/miner.py` (exemplars) | `classify/tier2.run_tier2` (adapters) | *(none)* | ✗ NOT WIRED | No call site threads miner output into a real classify run; the intended link does not exist in code |
-| `feedback/miner.py` (candidate_rules) | human review (`pilot --feedback`) | CLI table/JSON output | ✓ WIRED | Correctly human-gated, never auto-applied |
-| `llm/estimate.py` | `classify/pilot.py` (`project_nfr7`) | `tokens_per_sec` reuse | ✓ WIRED | |
-| `vision/thumbnails.py` | `vision/classify.py` (`item["thumbnail"]`) | thumbnail bytes read | ✓ WIRED (read) | |
-| `vision/classify.py` (`item["thumbnail"]`) | adapter request payload | *(none)* | ✗ NOT WIRED | `_build_payload` in both adapters never reads `item["thumbnail"]` — image bytes are read and hashed but never transmitted (WR-04) |
+### Key Link Verification (Delta Only)
 
-### Requirements Coverage
+| From | To | Via | Prior Status | Current Status |
+|------|----|----|--------------|-----------------|
+| `feedback/miner.py` (exemplars) | `classify/tier2.run_tier2` (adapters) | `commands/classify.py::_run_tier2` -> `run_tier2(exemplars=...)` -> `item["exemplars"]` -> adapter `_build_payload` | ✗ NOT WIRED | ✓ WIRED | `cli.py --feedback` -> `_run_tier2(use_feedback=True)` -> `miner_mod.mine_corrections(conn).exemplars` -> `tier2_mod.run_tier2(exemplars=...)` -> `_run_placement`/`classify_ambiguous_trees` threads `item["exemplars"]` -> both real adapters render from `item.get("exemplars", [])`. Full chain traced and unit-tested end-to-end. |
+| `vision/classify.py` (`item["thumbnail"]`) | adapter request payload | *(none)* | ✗ NOT WIRED (WR-04) | ✗ NOT WIRED — unchanged, out of scope | `_build_payload` in both adapters still never reads `item["thumbnail"]`; image bytes are read and hashed but never transmitted. This is a real, documented, optional-stretch (FR-C6) defect that was explicitly excluded from this gap-closure pass by instruction. It does not block any required truth. |
 
-| Requirement | Source Plan(s) | Description | Status | Evidence |
-|-------------|-----------------|--------------|--------|----------|
-| FR-Q4 | 03-02 | Path-provenance aggregation | ✓ SATISFIED | `provenance.py`, wired into `batch.py` |
-| FR-C1 | 03-01, 03-02, 03-03 | Versioned taxonomy | ✓ SATISFIED | `categories.toml`, `taxonomy.md` |
-| FR-C2 | 03-01, 03-02, 03-03 | Tier-1 deterministic rules, ≥80% | ✓ SATISFIED (WR-02 warning) | `placement_rules.py`, `coverage.py` |
-| FR-C3 | 03-04, 03-05 | Tier-2 LLM placement | ✓ SATISFIED | `tier2.py` |
-| FR-C4 | 03-04, 03-05, 03-07 | Structured outputs, confidence, review routing | ✓ SATISFIED | `schema.py`, `validate.py`, `tree_verdict.py` keep-default confirmed by code review |
-| FR-C5 | 03-04, 03-05 | Full auditability + idempotency | ⚠ PARTIAL | Base path verified; WR-03 (latent digest divergence) + WR-05 (non-deterministic multi-tree confidence/digest) are live gaps |
-| FR-C7 | 03-07 | Feedback loop (exemplars + rules) | ✗ BLOCKED (partial) | Candidate-rules half satisfied; exemplar half never wired (WR-03 + no caller) |
-| NFR-7 | 03-06, 03-07 | Tier-2 compute ceiling, validated | ? NEEDS HUMAN | Estimator/code path complete; live validation deferred (documented) |
-| NFR-11 | 03-04, 03-06 | Pluggable local-only provider | ✓ SATISFIED (WR-01 warning) | Protocol + two real adapters; factory guard bug defended-in-depth, not exploitable today |
-| FR-C8 (optional) | 03-06 | Estimator + hard caps | ✓ SATISFIED | `estimate.py`, `estimate` command |
-| FR-S10 (optional) | 03-08 | Thumbnail sidecars | ✓ SATISFIED | `vision/thumbnails.py` |
-| FR-C6 (optional) | 03-08 | Vision-assisted classification | ✗ NON-FUNCTIONAL | Code path exists but never transmits the image (WR-04) — deferred live-model install compounds this but the transport bug is independent and would remain broken even with a model installed |
-| FR-Q5 (optional) | 03-09 | Catalog export JSON/CSV/parquet | ✓ SATISFIED | JSON/CSV complete; parquet deliberately deferred |
+### Requirements Coverage (Delta Only)
 
-**No orphaned requirements** — all 9 required IDs (FR-Q4, FR-C1, FR-C2, FR-C3, FR-C4, FR-C5, FR-C7, NFR-7, NFR-11) and all 4 optional IDs (FR-C8, FR-S10, FR-C6, FR-Q5) are declared in at least one PLAN's frontmatter and cross-reference cleanly to REQUIREMENTS.md's Phase 3 mapping.
+| Requirement | Prior Status | Current Status | Evidence |
+|-------------|--------------|-----------------|----------|
+| FR-C2 | ✓ SATISFIED (WR-02 warning) | ✓ SATISFIED | Warning closed |
+| FR-C5 | ⚠ PARTIAL | ✓ SATISFIED | WR-03 + WR-05 both closed |
+| FR-C7 | ✗ BLOCKED (partial) | ✓ SATISFIED | Exemplar half now wired end-to-end |
+| NFR-11 | ✓ SATISFIED (WR-01 warning) | ✓ SATISFIED | Warning closed |
+| FR-C6 (optional) | ✗ NON-FUNCTIONAL | ✗ NON-FUNCTIONAL — unchanged | WR-04 explicitly out of scope; still a documented optional-stretch defect |
 
-### Anti-Patterns Found
+All other requirement statuses (FR-Q4, FR-C1, FR-C3, FR-C4, NFR-7, FR-C8, FR-S10, FR-Q5) are unchanged from the prior verification.
 
-| File | Line | Pattern | Severity | Impact |
-|------|------|---------|----------|--------|
-| `src/diskarchiver/llm/__init__.py` | 36 | Factory `_LOCAL_HOSTS` includes non-loopback `0.0.0.0`, contradicts its own "Loopback hostnames" comment and "admits no remote endpoints, ever" docstring claim | ⚠ Warning | Defended-in-depth by both real adapters' stricter guards; not exploitable today but the authoritative single-point-of-truth guard is wrong (WR-01) |
-| `src/diskarchiver/classify/placement_rules.py` | 131 | `if token in lowered` — unbounded substring match on path-doc tokens (`"tax"` matches `taxonomy`) | ⚠ Warning | Silent Tier-1 misplacement for incidentally-named directories (WR-02) |
-| `src/diskarchiver/classify/tier2.py`, `tree_verdict.py`, `vision/classify.py` + both adapters | multiple | Exemplars computed into `input_digest` but never threaded onto `item["exemplars"]` before the adapter call | 🛑 Blocker (for FR-C7) | Feedback loop inert; digest/render divergence the moment exemplars are ever non-empty (WR-03) |
-| `src/diskarchiver/vision/classify.py` | 191-199 + adapters | Thumbnail bytes read/hashed but never placed in the adapter's request payload | ⚠ Warning (FR-C6 optional) | A "vision" classification never actually sees the image — metadata-only guess under a misleading source tag (WR-04) |
-| `src/diskarchiver/classify/tree_verdict.py` | 225-236 | No `ORDER BY` on multi-tree sightings scan; `setdefault`-first governing-tree selection | ⚠ Warning | Non-deterministic `confidence`/`input_digest` for objects spanning >1 skip tree; category itself stays deterministic (WR-05) |
-| `src/diskarchiver/classify/pilot.py` / `commands/pilot.py` | 93-96 / 29-52 | Malformed hex id in labelled JSON raises uncaught `ValueError` | ℹ Info | Breaks the codebase's "clean ClickException, never traceback" convention; low materiality (user-supplied test fixture) (WR-06) |
+### Anti-Patterns Found (Delta Only)
 
-No `TBD`/`FIXME`/`XXX` debt markers found in any file modified by this phase. "Placeholder" comments found (`[ASSUMED-...]` model tags, conservative disposition threshold) are documented, intentional, human-verification-gated deferrals, not stub code.
+| File | Line | Pattern | Prior Severity | Current Status |
+|------|------|---------|-----------------|-----------------|
+| `src/diskarchiver/llm/__init__.py` | 39 | `0.0.0.0` in `_LOCAL_HOSTS` | ⚠ Warning (WR-01) | ✓ RESOLVED |
+| `src/diskarchiver/classify/placement_rules.py` | 154-156 | Unbounded substring path-token match | ⚠ Warning (WR-02) | ✓ RESOLVED |
+| `src/diskarchiver/classify/tier2.py`, `tree_verdict.py`, `vision/classify.py` + both adapters | multiple | Exemplars computed into digest but never threaded onto `item["exemplars"]` | 🛑 Blocker (WR-03) | ✓ RESOLVED |
+| `src/diskarchiver/classify/tree_verdict.py` | 225-250 | No `ORDER BY` on multi-tree sightings scan | ⚠ Warning (WR-05) | ✓ RESOLVED |
+| `src/diskarchiver/vision/classify.py` | 191-199 + adapters | Thumbnail bytes read/hashed but never placed in the adapter's request payload | ⚠ Warning (WR-04, optional FR-C6) | ⚠ STILL OPEN — explicitly out of scope for this pass, unaffected |
+| `src/diskarchiver/classify/pilot.py` / `commands/pilot.py` | 93-96 / 29-52 | Malformed hex id in labelled JSON raises uncaught `ValueError` | ℹ Info (WR-06) | ℹ STILL OPEN — low materiality, untouched, not a required must-have |
+
+`ruff check` on every file changed by the gap-closure commits (`tier2.py`, `tree_verdict.py`, `vision/classify.py`, `llm/__init__.py`, `placement_rules.py`, `commands/classify.py`) → **All checks passed!** No new `TBD`/`FIXME`/`XXX` debt markers introduced.
 
 ### Test Suite
 
-`uv run pytest -m "not slow" -q` → **490 passed, 4 skipped, 8 deselected** (80.87s).
-`uv run pytest -m slow -q` → **6 passed, 2 skipped** (9.89s) — the two skips are the two-adapter parity IT and the pilot-against-real-endpoint placeholder, both skipping cleanly with no reachable localhost endpoint (expected in this environment).
+`uv run pytest -m "not slow" -q` → **495 passed, 4 skipped, 8 deselected** (85.80s) — 5 new tests over the prior baseline of 490 (2 in `test_exemplar_wiring.py`, 1 each in `test_llm_protocol.py`, `test_placement_rules.py`, `test_tree_verdict_propagation.py`). No regressions; the 4 skips are the same pre-existing endpoint-dependent skips as before.
 
-No probe scripts (`scripts/*/tests/probe-*.sh`) declared or found for this phase.
+Independently confirmed (not taken from `03-GAPFIX-SUMMARY.md`'s prose): re-ran the full suite directly, read the four new/changed test functions in full, and traced each fix's code path from CLI entry point through to the adapter render call.
 
 ### Human Verification Required
 
-See YAML frontmatter `human_verification` block. Summary:
+Unchanged from the prior verification — see YAML frontmatter `human_verification` block. Summary:
 
-1. **Live 1k-object pilot + NFR-7 validation** — needs a real local LLM endpoint and a labelled slice; cannot be produced statically.
-2. **Live two-adapter parity proof (NFR-11)** — needs two real running local model servers.
-3. **FR-C6 vision cost/benefit decision (OR-5)** — needs a real vision model install AND a decision on whether to fix WR-04 (image transport) first, since the slice currently cannot work as shipped.
-4. **WR-01 factory guard fix decision** — a straightforward code fix (drop `0.0.0.0`) that should be scheduled even though not currently exploitable.
+1. **Live 1k-object pilot + NFR-7 validation** — needs a real local LLM endpoint and a labelled slice; cannot be produced statically. (Unaffected by this gap-closure pass.)
+2. **Live two-adapter parity proof (NFR-11)** — needs two real running local model servers. (Unaffected.)
+3. **FR-C6 vision cost/benefit decision (OR-5) + WR-04 fix decision** — needs a real vision model install AND a decision on whether to fix WR-04 (image transport) first, since the slice currently cannot work as shipped. WR-04 was explicitly left untouched by this gap-closure pass per instruction.
+
+No new human-verification items were introduced by the gap-closure round; item 4 from the prior report (the WR-01 factory-guard fix decision) is now RESOLVED and removed from this list.
 
 ### Gaps Summary
 
-Four of five ROADMAP Success Criteria are cleanly verified in the codebase against the deterministic mock provider, with 490+ green tests. The phase's deterministic Tier-1 engine, Tier-2 LLM orchestration skeleton, schema/validation gating, and FR-Q4 provenance signal are real, wired, and tested.
+All four gaps identified in the prior `gaps_found` verification were independently re-verified by reading the actual changed source files (not `03-GAPFIX-SUMMARY.md`'s claims) and by re-running the full test suite:
 
-The one genuine gap that is **not** explained by the deliberately-deferred live-LLM install is **FR-C7's few-shot-exemplar half**: `feedback/miner.py` correctly mines corrections into a deterministic exemplar block, but no code path in the entire codebase ever passes that block into a real classification run, and the adapters would silently drop it even if one did (the item dict they read `exemplars` from is never populated). This is fully reproducible and fixable against the existing `MockProvider` — it does not require any human runtime install — so it is scored as a **gap**, not a deferral, and should get a closure plan before Phase 3 is considered fully done. The candidate-Tier-1-rule half of FR-C7 is genuinely complete and correctly human-gated.
+- **FR-C7 exemplar wiring (WR-03)** — genuinely closed. `item["exemplars"]` is threaded onto every batch item in all three orchestrators (`tier2.py`, `tree_verdict.py`, `vision/classify.py`) immediately before the digest is computed and the provider is called, so render == digest by construction, not by convention. A real CLI path (`classify --tier2 --feedback`) now closes the loop from mined corrections to the model prompt. Verified against both the mock and the real `OpenAICompatProvider._build_payload`.
+- **WR-01 (0.0.0.0 guard)** — genuinely closed. The wildcard is removed from the authoritative factory's `_LOCAL_HOSTS`; a direct test confirms rejection via both `base_url` and `host` forms for both real provider names.
+- **WR-02 (path-token substring match)** — genuinely closed. Matching is now against a set of whole path segments, not `token in lowered`; the plural surface form is explicitly enumerated so the existing legitimate route is preserved.
+- **WR-05 (non-deterministic multi-tree scan)** — genuinely closed. An explicit `ORDER BY` plus an in-Python "keep the lowest tree id" reduction removes the SQLite-iteration-order dependency; a two-skip-tree fixture with distinct confidences proves the correct, stable tree governs.
 
-Secondary findings (WR-01 non-loopback factory guard, WR-02 substring path-token overmatch, WR-05 non-deterministic multi-tree confidence/digest, WR-04 vision image never transmitted) are real code defects carried over from the code review, currently defended-in-depth or narrow-scope enough not to block the phase outright, but worth explicit tracking. They are surfaced in the Anti-Patterns table above and were not independently invented by this verification — they corroborate `03-REVIEW.md`'s findings via direct code inspection.
+No regressions were found: the full non-slow suite passes at 495 (up from 490), `ruff` is clean on every touched file, and no new stub patterns, debt markers, or orphaned wiring were introduced by the fix commits.
 
-All previously-documented deferrals (live NFR-7 pilot, live NFR-11 parity, live FR-C6 vision model, optional pyarrow/parquet) are legitimate, pre-flagged, and correctly excluded from the gap count per this task's explicit instructions.
+The only remaining open items are the four PRE-EXISTING, EXPLICITLY-DEFERRED live-endpoint verifications (NFR-7 pilot, NFR-11 parity, FR-C6 vision model + the still-open WR-04 transport defect, optional pyarrow) — none of which were in scope for this gap-closure pass and all of which require a human with a real local LLM runtime to close. Because these constitute genuine, non-trivial human-verification items (not silent gaps), the phase status is **`human_needed`** rather than `passed`. Once a human completes the NFR-7 live pilot (the one true M2 gate requirement) and the NFR-11 parity check, Phase 3 can be marked fully passed; FR-C6/WR-04 and parquet remain optional/stretch and do not block that determination.
 
 ---
 
