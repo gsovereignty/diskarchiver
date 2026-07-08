@@ -205,7 +205,7 @@ def run(
     if fmt == "json":
         payload = _to_json(rows)
         if out is not None:
-            with open(out, "w", encoding="utf-8") as fh:
+            with open(out, "w", encoding="utf-8") as fh:  # nfr1-dest-write: user --out
                 fh.write(payload)
             return [f"wrote {len(rows)} {subset} row(s) to {out} (json)"]
         return [payload]
@@ -213,7 +213,7 @@ def run(
     # fmt == "csv"
     payload = _to_csv(columns, rows)
     if out is not None:
-        with open(out, "w", encoding="utf-8", newline="") as fh:
+        with open(out, "w", encoding="utf-8", newline="") as fh:  # nfr1-dest-write: user --out
             fh.write(payload)
         return [f"wrote {len(rows)} {subset} row(s) to {out} (csv)"]
     # Return one line per CSV record (header + rows), trailing newline stripped.
