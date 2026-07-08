@@ -36,7 +36,8 @@ SELECT d.id AS drive_id,
        dev.health AS health,
        COUNT(f.id) FILTER (WHERE f.hash IS NOT NULL) AS files,
        COALESCE(SUM(CASE WHEN f.hash IS NOT NULL THEN f.size ELSE 0 END), 0) AS scanned_bytes,
-       COUNT(f.id) FILTER (WHERE f.error IS NOT NULL) AS errors
+       COUNT(f.id) FILTER (WHERE f.error IS NOT NULL) AS errors,
+       COUNT(f.id) FILTER (WHERE f.excluded_reason IS NOT NULL) AS excluded
 FROM drives d
 JOIN devices dev ON dev.id = d.device_id
 LEFT JOIN files f ON f.drive_id = d.id
@@ -61,7 +62,7 @@ def _fleet(conn: sqlite3.Connection) -> list[dict]:
     """Return one dict per drive with cheap aggregate counts (fleet dashboard)."""
     drives = []
     for row in conn.execute(_FLEET_QUERY):
-        drive_id, slug, status, health, files, scanned, errors = row
+        drive_id, slug, status, health, files, scanned, errors, excluded = row
         drives.append(
             {
                 "_drive_id": drive_id,
@@ -75,6 +76,9 @@ def _fleet(conn: sqlite3.Connection) -> list[dict]:
                 "applied_bytes": 0,
                 "verified_bytes": 0,
                 "errors": errors,
+                # Explicit, reason-tagged path exclusions (G1): enumerated +
+                # recorded but never hashed. Surfaced per-drive (R4).
+                "excluded": excluded,
             }
         )
     return drives
@@ -167,6 +171,7 @@ def _render_drive(view: dict) -> list[str]:
         f"Status:  {view['status']}",
         f"Health:  {view['health']}",
         f"Files:   {view['files']} hashed, {view['errors']} read-error(s)",
+        f"Excluded: {view['excluded']}",
         f"Scanned: {view['scanned_bytes']} bytes "
         f"(staged {view['staged_bytes']}, applied {view['applied_bytes']}, "
         f"verified {view['verified_bytes']})",

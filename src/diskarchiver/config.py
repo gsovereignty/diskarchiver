@@ -81,6 +81,11 @@ class Config:
     #: EMPTY ⇒ ``enabled`` is falsey ⇒ the whole slice is inert unless the user
     #: explicitly turns it on; disabling it leaves the rest of Phase 3 untouched.
     vision: dict[str, Any] = field(default_factory=dict)
+    #: The ``[scan]`` table (e.g. ``exclude = ['.bitcoin', '*.dmg']``). Loaded via
+    #: the same ``_overlay`` merge. ``exclude`` lists path-exclusion patterns that
+    #: are skipped from byte-reading/hashing but still enumerated + recorded as an
+    #: explicit exclusion (G1); CLI ``--exclude`` patterns EXTEND this list.
+    scan: dict[str, Any] = field(default_factory=dict)
 
 
 def _overlay(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -217,5 +222,7 @@ def load(path: str | None = None) -> Config:
             cfg.classify = _overlay(cfg.classify, data["classify"])
         if isinstance(data.get("vision"), dict):
             cfg.vision = _overlay(cfg.vision, data["vision"])
+        if isinstance(data.get("scan"), dict):
+            cfg.scan = _overlay(cfg.scan, data["scan"])
 
     return cfg

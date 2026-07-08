@@ -163,7 +163,7 @@ def test_writer_sustains_5k_rows_per_s(tmp_path):
     n_rows = 60_000
     rows = [
         (drive_id, scan_id, scan_id, f"bench/f{i:06d}.dat", None, 4096, None, None,
-         b"\x00" * 32, None, None, None, 0, None)
+         b"\x00" * 32, None, None, None, 0, None, None)
         for i in range(n_rows)
     ]
     writer.start()

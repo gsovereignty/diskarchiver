@@ -82,12 +82,20 @@ def attach(
 
 @main.command()
 @click.argument("slug")
+@click.option(
+    "--exclude",
+    "exclude",
+    multiple=True,
+    help="Exclude PATTERN from byte-reading/hashing (repeatable); still enumerated "
+    "+ recorded as an explicit exclusion (G1). Subtree/prefix (e.g. '.bitcoin') or "
+    "filename glob (e.g. '*.dmg'). Extends [scan].exclude in config.",
+)
 @click.pass_context
-def scan(ctx: click.Context, slug: str) -> None:
+def scan(ctx: click.Context, slug: str, exclude: tuple[str, ...]) -> None:
     """Scan a bound volume read-only: BLAKE3 every file into the catalog (FR-S*)."""
     from .commands import scan as impl
 
-    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], slug))
+    _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], slug, exclude=exclude))
 
 
 @main.command()

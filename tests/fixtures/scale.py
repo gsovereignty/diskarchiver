@@ -68,8 +68,9 @@ def generate_scale_catalog(
         drive_id, scan_id = drive_scan[i % n_drives]
         digest = (i % n_unique).to_bytes(32, "big")
         # FILE_UPSERT_SQL column order: drive_id, first_scan_id, scan_id, path,
-        # path_raw, size, mtime, birthtime, hash, mime, kind, exif, flags, error.
-        # path is globally unique so UNIQUE(drive_id, path) never collides.
+        # path_raw, size, mtime, birthtime, hash, mime, kind, exif, flags, error,
+        # excluded_reason. path is globally unique so UNIQUE(drive_id, path) never
+        # collides.
         batch.append(
             (
                 drive_id,
@@ -85,6 +86,7 @@ def generate_scale_catalog(
                 None,
                 None,
                 0,
+                None,
                 None,
             )
         )

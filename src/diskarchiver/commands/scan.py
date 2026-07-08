@@ -20,6 +20,7 @@ import click
 
 from .. import __version__, events
 from ..catalog.writer import CatalogWriter
+from ..scan import exclude as exclude_mod
 from ..scan import hasher, health, pipeline
 from . import open_catalog, resolve_platform
 
@@ -43,7 +44,7 @@ def _latest_attach_session(conn, slug: str) -> dict:
         return {}
 
 
-def run(config_path: str | None, slug: str) -> list[str]:
+def run(config_path: str | None, slug: str, exclude: tuple[str, ...] = ()) -> list[str]:
     cfg, conn = open_catalog(config_path)
     try:
         row = conn.execute(
@@ -71,6 +72,15 @@ def run(config_path: str | None, slug: str) -> list[str]:
 
         platform = resolve_platform()
 
+        # Path-exclusion matcher (G1): CLI --exclude patterns EXTEND the
+        # [scan].exclude config list and take precedence. A matched regular file
+        # is enumerated + recorded as an explicit exclusion (hash NULL) but never
+        # opened/hashed. None when neither source has patterns (no exclusion).
+        config_patterns = list(cfg.scan.get("exclude", []))
+        exclude_matcher = exclude_mod.compile_excludes(
+            cli_patterns=list(exclude), config_patterns=config_patterns
+        )
+
         # Per-drive read-error/latency monitor (D-12: a fault halts only this
         # drive). A session waiver suppresses halts for this run (D-10).
         monitor = health.HealthMonitor(
@@ -90,11 +100,13 @@ def run(config_path: str | None, slug: str) -> list[str]:
         if incomplete is not None:
             scan_id = incomplete[0]
             resuming = True
-            # The committed batch is the checkpoint: a path with a hash OR a recorded
-            # error is finished for this generation and must not be re-read (R-OQ1).
+            # The committed batch is the checkpoint: a path with a hash, a recorded
+            # error, OR an exclusion is finished for this generation and must not be
+            # re-read (R-OQ1). An excluded row is done by construction — it was never
+            # meant to be read — so it counts as done for the resume skip set (G1).
             done = conn.execute(
                 "SELECT path FROM files WHERE drive_id=? AND scan_id=? "
-                "AND (hash IS NOT NULL OR error IS NOT NULL)",
+                "AND (hash IS NOT NULL OR error IS NOT NULL OR excluded_reason IS NOT NULL)",
                 (drive_id, scan_id),
             ).fetchall()
             skip_paths = frozenset(r[0] for r in done)
@@ -153,6 +165,7 @@ def run(config_path: str | None, slug: str) -> list[str]:
                         cutoff_bytes=cutoff,
                         health_monitor=monitor,
                         skip_paths=skip_paths,
+                        exclude=exclude_matcher,
                         progress=True,
                         drive_label=slug,
                     )
@@ -213,10 +226,11 @@ def run(config_path: str | None, slug: str) -> list[str]:
         # table — the machine-checkable G1 proof (mirrors 01-09's bytes_hashed fix;
         # closes WR-02). `stats.files_skipped` stays a genuine this-run resume
         # diagnostic and is intentionally kept from stats in the summary line.
-        bytes_hashed, files_seen, errors = conn.execute(
+        bytes_hashed, files_seen, errors, excluded = conn.execute(
             "SELECT COALESCE(SUM(size) FILTER (WHERE hash IS NOT NULL), 0), "
             "COUNT(*), "
-            "COUNT(*) FILTER (WHERE error IS NOT NULL) "
+            "COUNT(*) FILTER (WHERE error IS NOT NULL), "
+            "COUNT(*) FILTER (WHERE excluded_reason IS NOT NULL) "
             "FROM files WHERE drive_id=? AND scan_id=?",
             (drive_id, scan_id),
         ).fetchone()
@@ -275,7 +289,8 @@ def run(config_path: str | None, slug: str) -> list[str]:
         )
         return [
             f"{verb} '{slug}': {files_seen} files seen, "
-            f"{bytes_hashed} bytes hashed, {errors} errors{skipped}."
+            f"{bytes_hashed} bytes hashed, {errors} errors, "
+            f"{excluded} excluded{skipped}."
         ]
     finally:
         conn.close()

@@ -107,7 +107,7 @@ def _seed_object(
     conn.execute(
         FILE_UPSERT_SQL,
         (drive, scan, scan, relpath, None, len(content), _NOW, _NOW, h,
-         None, None, None, 0, None),
+         None, None, None, 0, None, None),
     )
     conn.execute(
         "INSERT OR IGNORE INTO objects (hash, size, state) VALUES (?,?,?)",

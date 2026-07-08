@@ -172,7 +172,7 @@ def build_m1_catalog(path: str | os.PathLike[str]) -> sqlite3.Connection:
 
     # (3) files — one row per sighting via the canonical FILE_UPSERT_SQL column
     #     order (drive_id, first_scan_id, scan_id, path, path_raw, size, mtime,
-    #     birthtime, hash, mime, kind, exif, flags, error).
+    #     birthtime, hash, mime, kind, exif, flags, error, excluded_reason).
     file_rows: list[tuple] = []
     for label, drive_no, relpath in _SIGHTINGS:
         digest, size, kind, _sensitive = _by_label[label]
@@ -192,6 +192,7 @@ def build_m1_catalog(path: str | os.PathLike[str]) -> sqlite3.Connection:
                 kind,
                 None,
                 0,
+                None,
                 None,
             )
         )

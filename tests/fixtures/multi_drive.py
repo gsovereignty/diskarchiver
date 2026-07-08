@@ -220,7 +220,7 @@ def generate_multi_drive(
             hash_to_drives.setdefault(digest, set()).add(drive_id)
             # FILE_UPSERT_SQL column order (pipeline.py): drive_id, first_scan_id,
             # scan_id, path, path_raw, size, mtime, birthtime, hash, mime, kind,
-            # exif, flags, error.
+            # exif, flags, error, excluded_reason.
             batch.append(
                 (
                     drive_id,
@@ -236,6 +236,7 @@ def generate_multi_drive(
                     None,
                     None,
                     0,
+                    None,
                     None,
                 )
             )

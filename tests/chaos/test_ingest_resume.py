@@ -120,7 +120,7 @@ def _seed(catalog: Path, src: Path, dest: Path, config: Path) -> list[bytes]:
         conn.execute(
             FILE_UPSERT_SQL,
             (drive, scan, scan, rel, None, len(content), _NOW, _NOW, h,
-             None, None, None, 0, None),
+             None, None, None, 0, None, None),
         )
         conn.execute("INSERT OR IGNORE INTO objects (hash, size, state) VALUES (?,?, 'pending')",
                      (h, len(content)))

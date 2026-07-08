@@ -114,12 +114,13 @@ def _build_catalog(tmp_path: Path):
             (h, 1000 + i, sensitive, thumb),
         )
         # Canonical FILE_UPSERT_SQL column order (drive_id, first_scan_id, scan_id,
-        # path, path_raw, size, mtime, birthtime, hash, mime, kind, exif, flags, error).
+        # path, path_raw, size, mtime, birthtime, hash, mime, kind, exif, flags,
+        # error, excluded_reason).
         conn.execute(
             FILE_UPSERT_SQL,
             (
                 drive_id, scan_id, scan_id, f"scans/{label}.jpg", None,
-                1000 + i, _TS, _TS, h, None, kind, exif, 0, None,
+                1000 + i, _TS, _TS, h, None, kind, exif, 0, None, None,
             ),
         )
         # Every object is an approved keep so it is in the placement remainder.
