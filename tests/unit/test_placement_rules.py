@@ -113,6 +113,25 @@ def test_path_signal_precedence_is_deterministic() -> None:
     assert a == b == ("rule:tier1:path:finance", "documents")
 
 
+def test_path_token_matches_whole_segment_not_substring() -> None:
+    # WR-02: a path-signal token must match a whole path SEGMENT, never as an
+    # unbounded substring. 'tax' inside 'taxonomy' (and 'legal' inside
+    # 'paralegal') no longer falsely reroutes a document to 'documents'.
+    tier1 = _categories()["tier1_category_map"]
+    assert pr.classify_object("docs_office", {"taxonomy/notes"}, tier1) is None
+    assert pr.classify_object("docs_office", {"my-syntax-guide"}, tier1) is None
+    assert pr.classify_object("docs_office", {"paralegal/memos"}, tier1) is None
+    # A real whole-segment token hit still places (the token IS a path segment).
+    assert pr.classify_object("docs_office", {"tax"}, tier1) == (
+        "rule:tier1:path:tax",
+        "documents",
+    )
+    assert pr.classify_object("docs_office", {"records/2023/tax"}, tier1) == (
+        "rule:tier1:path:tax",
+        "documents",
+    )
+
+
 # ── engine over the m1_catalog fixture ──────────────────────────────────────────
 def test_executables_installer_gets_exactly_one_row(m1_catalog) -> None:
     _place(m1_catalog, _categories())

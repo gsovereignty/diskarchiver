@@ -59,7 +59,19 @@ _DOC_FAMILY_PREFIX = "docs_"
 #: The parent-directory path-signal tokens that route a *document-family* object to
 #: ``documents`` (RESEARCH Pitfall 7). Ordered = the deterministic tie-break: the
 #: earliest token in this tuple wins when several match an object's sightings.
-_PATH_DOC_TOKENS = ("finance", "tax", "invoice", "receipts", "medical", "legal")
+#: Matched against whole path SEGMENTS (WR-02), so each surface form a real folder
+#: uses is enumerated explicitly — both ``invoice`` and its common plural
+#: ``invoices`` — rather than relying on a substring match that also fired on
+#: unrelated words (``tax`` inside ``taxonomy``).
+_PATH_DOC_TOKENS = (
+    "finance",
+    "tax",
+    "invoice",
+    "invoices",
+    "receipts",
+    "medical",
+    "legal",
+)
 
 #: The bucket a path-signal document rule places into (a nine-bucket top level).
 _PATH_DOC_BUCKET = "documents"
@@ -125,12 +137,23 @@ def classify_object(
         candidates.append((0, "rule:tier1:" + (kind or ""), place(dest)))
 
     if kind and kind.startswith(_DOC_FAMILY_PREFIX):
+        # Match a path-signal token against whole path SEGMENTS, never as an
+        # unbounded substring (WR-02): the old ``token in lowered`` matched
+        # ``"tax"`` inside ``taxonomy``/``syntax`` and ``"legal"`` inside
+        # ``paralegal``, silently rerouting objects under incidentally-named
+        # directories. Splitting each parent path into its components and
+        # comparing whole components is boundary-anchored — ``"tax"`` matches a
+        # ``tax/`` segment but no longer ``taxonomy/``.
+        components = {
+            comp
+            for parent in parent_dirs
+            for comp in parent.lower().replace("\\", "/").split("/")
+            if comp
+        }
         matched: list[tuple[int, str]] = []
-        for parent in parent_dirs:
-            lowered = parent.lower()
-            for index, token in enumerate(_PATH_DOC_TOKENS):
-                if token in lowered:
-                    matched.append((index, token))
+        for index, token in enumerate(_PATH_DOC_TOKENS):
+            if token in components:
+                matched.append((index, token))
         if matched:
             matched.sort()
             _index, token = matched[0]
