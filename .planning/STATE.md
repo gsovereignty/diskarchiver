@@ -125,6 +125,7 @@ Items acknowledged and carried forward from previous milestone close:
 |------|------|---------|
 | 2026-07-08 | fix-lint-nit | Renamed unused loop var `ext`→`_ext` in tests/unit/test_bundles.py (cleared sole ruff B007; pre-existing since Phase 2). |
 | 2026-07-08 | add-scan-exclude-path-exclusion-feature | New `scan --exclude PATTERN` (+ `[scan] exclude` config): excluded subtrees/globs are enumerated & recorded (`files.excluded_reason`, migration 4) but NEVER read/hashed — G1 balance preserved (hash/error/excluded). CLI+config+resume+status+tests; 502✓/1 skip, ruff clean. quick 260708-iw6. |
+| 2026-07-08 | graduated-drive-health-retry-storm-detection | `default` health profile now graduated like `optical`: single read >300s = catastrophic trip, else a slow read (>30s) only counts toward a 5-in-a-row retry-storm halt (isolated slow sectors tolerated + recorded, no false-positive halt / no forced --accept-risk). health.py `_observe_default` + config defaults + 15 tests; 505✓/1 skip, ruff clean. quick 260708-lrh. |
 
 ## Session Continuity
 
