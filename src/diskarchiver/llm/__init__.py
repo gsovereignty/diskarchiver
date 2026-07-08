@@ -33,7 +33,10 @@ __all__ = ["LLMConfigError", "get_provider"]
 
 #: Loopback hostnames the local-only guard accepts (DD-12/V9). Any other host is
 #: rejected — the abstraction admits no remote endpoints, ever (no cloud LLM).
-_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})
+#: This matches the two real adapters' stricter set exactly: ``0.0.0.0`` is the
+#: unspecified/wildcard address, NOT loopback, so it is deliberately excluded
+#: (WR-01 — the authoritative factory guard must not admit a non-loopback host).
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 #: Config keys that may carry a provider endpoint (checked for locality).
 _ENDPOINT_KEYS = ("base_url", "endpoint", "url")

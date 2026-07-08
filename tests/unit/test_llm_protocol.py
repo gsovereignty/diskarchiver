@@ -58,6 +58,22 @@ def test_get_provider_rejects_non_localhost_host():
             get_provider(cfg)
 
 
+def test_get_provider_rejects_wildcard_0_0_0_0():
+    # WR-01: 0.0.0.0 is the unspecified/wildcard address, NOT loopback. The
+    # authoritative factory guard must reject it just as the two real adapters do
+    # (DD-12/T-3-02 local-only invariant — "admits no remote endpoints, ever").
+    from diskarchiver import llm
+
+    assert "0.0.0.0" not in llm._LOCAL_HOSTS
+    for cfg in (
+        _config(provider="openai_compat", base_url="http://0.0.0.0:8080/v1"),
+        _config(provider="ollama", host="0.0.0.0:11434"),
+        _config(provider="openai_compat", host="0.0.0.0"),
+    ):
+        with pytest.raises(LLMConfigError):
+            get_provider(cfg)
+
+
 def test_get_provider_allows_localhost_forms():
     # A localhost endpoint is permitted (the guard rejects only remote hosts).
     # The 03-06 openai_compat/ollama adapters now exist and construct against a
