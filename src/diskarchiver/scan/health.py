@@ -123,10 +123,24 @@ class HealthMonitor:
 
     # ── profile state machines ─────────────────────────────────────────────────
     def _observe_default(self, latency_s: float, errno: int | None) -> None:
-        timeout = self._profile.get("single_read_timeout_s", 30)
+        # Graduated latency model mirroring _observe_optical: a catastrophic
+        # single hang trips immediately, while a slow-read retry-storm needs a
+        # consecutive run before halting — one marginal sector is not a fault.
+        timeout = self._profile.get("single_read_timeout_s", 300)
         if latency_s > timeout:
             self._trip(f"single-read-timeout>{timeout}s")
             return
+        slow = self._profile.get("slow_read_threshold_s", 30)
+        if latency_s > slow:
+            self._consecutive_slow += 1
+            slow_halt = self._profile.get("consecutive_slow_reads_halt", 5)
+            if self._consecutive_slow >= slow_halt:
+                self._trip(f"retry-storm>={slow_halt}x>{slow}s")
+                return
+        else:
+            self._consecutive_slow = 0
+        # Errno path (unchanged): a consecutive read-error run trips; any clean
+        # read (errno None, which is also a fast read) resets both streaks.
         if errno is not None:
             self._consecutive_errors += 1
             halt = self._profile.get("consecutive_error_halt", 5)
