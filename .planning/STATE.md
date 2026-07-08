@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-08-PLAN.md
-last_updated: "2026-07-08T01:25:38.530Z"
-last_activity: 2026-07-08 -- Completed 03-08-PLAN.md (SEPARABLE/de-scopable vision slice, D3-08: FR-S10 thumbnail sidecars from CAS bytes into destination staging/thumbs (never a source, sets objects.thumb) + FR-C6 coarse routing of EXIF-less images via the SAME localhost-only NFR-11 Provider — top-level bucket only, every row needs_review (D3-13). Blocking-human vision-model checkpoint resolved "write code, defer install, KEEP the slice": NOTHING installed/pulled/verified, no new dependency, [vision].enabled defaults OFF. FR-S10 complete (code+tests pass without an endpoint); FR-C6 code path only — live vision run DEFERRED, see deferred-items.md)
+stopped_at: Completed 03-09-PLAN.md
+last_updated: "2026-07-08T01:41:43.703Z"
+last_activity: "2026-07-08 -- Completed 03-09-PLAN.md (FR-Q5 export verb — read-only catalog subset export to JSON/CSV, zero-dep: connect_readonly + _hexit hex hashes + bound stage/tier/status filters (T-3-05), the D3-09 pilot-inspection surface. Parquet wired behind a lazy optional pyarrow import — clean ClickException when absent, skipif round-trip test skips cleanly. Blocking-human pyarrow checkpoint resolved "write core, defer install": NOTHING installed/verified, pyproject/uv.lock untouched, core stays zero-dependency (see deferred-items.md). Rule-3 fix: NFR-1 static source-write audit gained a per-line "# nfr1-dest-write:" marker to sanction the user-designated --out write. FR-Q5 complete; 490 non-slow tests green)"
 progress:
   total_phases: 7
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 36
-  completed_plans: 34
-  percent: 94
+  completed_plans: 35
+  percent: 97
 ---
 
 # Project State
@@ -26,11 +26,11 @@ See: .planning/PROJECT.md (updated 2026-07-06)
 ## Current Position
 
 Phase: 3
-Plan: 9 plans, 8 complete (03-01, 03-02, 03-03, 03-04, 03-05, 03-06, 03-07, 03-08)
-Status: Executing
-Last activity: 2026-07-08 -- Completed 03-08-PLAN.md (SEPARABLE/de-scopable vision slice, D3-08: FR-S10 thumbnail sidecars from CAS bytes into destination staging/thumbs (never a source, sets objects.thumb) + FR-C6 coarse routing of EXIF-less images via the SAME localhost-only NFR-11 Provider — top-level bucket only, every row needs_review (D3-13). Blocking-human vision-model checkpoint resolved "write code, defer install, KEEP the slice": NOTHING installed/pulled/verified, no new dependency, [vision].enabled defaults OFF. FR-S10 complete (code+tests pass without an endpoint); FR-C6 code path only — live vision run DEFERRED, see deferred-items.md)
+Plan: 9 plans, 9 complete (03-01, 03-02, 03-03, 03-04, 03-05, 03-06, 03-07, 03-08, 03-09) — phase EXECUTED
+Status: Executing (Phase 3 plans all executed; awaiting phase verification/gate)
+Last activity: 2026-07-08 -- Completed 03-09-PLAN.md (FR-Q5 export verb — read-only catalog subset export to JSON/CSV, zero-dep: connect_readonly + _hexit hex hashes + bound stage/tier/status filters (T-3-05), the D3-09 pilot-inspection surface. Parquet wired behind a lazy optional pyarrow import — clean ClickException when absent, skipif round-trip test skips cleanly. Blocking-human pyarrow checkpoint resolved "write core, defer install": NOTHING installed/verified, pyproject/uv.lock untouched, core stays zero-dependency (see deferred-items.md). Rule-3 fix: NFR-1 static source-write audit gained a per-line "# nfr1-dest-write:" marker to sanction the user-designated --out write. FR-Q5 complete; 490 non-slow tests green)
 
-Progress: [█████████░] 94%
+Progress: [██████████] 97%
 
 ## Performance Metrics
 
@@ -65,6 +65,7 @@ Progress: [█████████░] 94%
 | Phase 03 P03 | ~35min | 3 tasks | 7 files |
 | Phase 03 P05 | ~55min | 3 tasks | 11 files |
 | Phase 3 P07 | ~50min | 2 tasks | 7 files |
+| Phase 03 P09 | ~25min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -94,6 +95,7 @@ Recent decisions affecting current work:
 - [Phase ?]: Plan 03-05: Tier-2 orchestration (classify --tier2) — D3-04 upstream filter + Q-18 packer feed the provider; ambiguous trees dispositioned metadata-only (FR-C9) and propagated by REUSED rules.KEEP_DOMINANCE_SQL (Q-20); kept remainder placed with a first-N-KB CAS excerpt (FR-C3, cas_object_path only); input_digest over the rendered input, per-batch atomic commit (resumable, approve.py pattern), idempotent ON CONFLICT upsert, keep-default + D3-13 needs_review at top-level bucket; tree verdicts keyed by tree_hash with an inert objects backfill for the FK.
 - [Phase 3]: 03-06: FR-C8 run estimator (llm/estimate.py) projects objects→tokens→wall-clock at probed tokens/s × retry-overhead and hard-caps oversized runs (enforce_caps/CapExceeded); `estimate` verb reports it (+--json) — makes the NFR-7 336h ceiling MEASURABLE (not validated live). Two real localhost-only adapters — openai_compat (D3-02, /v1/chat/completions + response_format) and ollama_native (D3-03, /api/chat format:-schema, temp 0) — both reject non-loopback hosts at construction (DD-12/V9/T-3-02), pure stdlib urllib (zero new dep), probe tokens/s + a REAL enforces_grammar round-trip check (Pitfall 8, fail-safe False), output handed to validate()+retry ladder (T-3-06). @slow two-adapter parity IT skips cleanly when endpoints absent. Task 2 (runtime/model install) DEFERRED by blocking-human decision "write adapters, defer live install" — NFR-7 live validation + NFR-11 parity live-proof pending a manual user install (see deferred-items.md); FR-C8 marked complete, NFR-7 NOT.
 - [Phase ?]: 03-07: pilot scores pipeline output vs gold labels; unreviewed disposition false-skips are the D3-10 gate count (review-routed misses excluded, T-3-04); two D3-11 thresholds calibrated from the reliability curve, not pinned; FR-C7 miner read-only over tier='manual' with human-gated candidate rules
+- [Phase ?]: 03-09: FR-Q5 export verb — read-only catalog subset export to JSON/CSV (zero-dep, connect_readonly + _hexit hex hashes + bound stage/tier/status filters, T-3-05), the D3-09 pilot-inspection surface; parquet behind a lazy optional pyarrow import (clean ClickException when absent). Blocking-human pyarrow checkpoint resolved 'write core, defer install' — nothing installed/verified, core stays zero-dep. NFR-1 audit gained a per-line '# nfr1-dest-write:' marker to sanction the user-designated --out write. FR-Q5 complete.
 
 ### Pending Todos
 
@@ -119,6 +121,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-07-07T15:44:42.287Z
-Stopped at: Completed 03-06-PLAN.md
+Last session: 2026-07-08T01:40:33.398Z
+Stopped at: Completed 03-09-PLAN.md
 Resume file: None

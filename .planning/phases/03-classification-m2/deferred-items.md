@@ -100,3 +100,31 @@ cost/benefit justifies keeping the slice:
 
 Disposition: **Deferred to a manual user run** — end-of-phase human-check alongside the
 pilot. Nothing was installed, pulled, or claimed verified in the 03-08 execution run.
+
+## 03-09 Task 2 — DEFERRED pyarrow verify + install for the optional parquet export (blocking-human)
+
+The 03-09 package-legitimacy checkpoint (Task 2: verify `pyarrow` on pypi.org before
+adding it as an OPTIONAL dependency for parquet output) was resolved **"Write core,
+defer parquet/pyarrow install"**. The FR-Q5 JSON/CSV export core is complete and green
+with **zero new dependency**; the parquet code path exists behind a lazy `pyarrow`
+import. **`pyarrow` was NOT installed, verified, or added to `pyproject.toml`/`uv.lock`.**
+With pyarrow absent, `export --format parquet` raises a clean, actionable
+`ClickException` (names the optional package, points at json/csv) — never a raw
+`ImportError`, never a silent fallback. The `@pytest.mark.skipif` parquet round-trip
+test SKIPS cleanly; the always-on clean-error test passes.
+
+The user MUST, only if parquet output is actually wanted:
+
+1. Verify `pyarrow` on pypi.org/project/pyarrow — confirm genuine Apache Arrow
+   provenance, active maintenance, high downloads; note the version to pin.
+2. Run the slopcheck/package-legitimacy protocol on pyarrow; confirm no [SUS]/[SLOP].
+3. Add pyarrow ONLY under an optional extra (e.g. `[project.optional-dependencies]
+   parquet = ["pyarrow==<verified-version>"]`) so the core install stays zero-dep, then
+   `uv sync --extra parquet`.
+4. Re-run `uv run pytest tests/unit/test_export.py -k parquet` — the skipif-gated
+   round-trip test now RUNS and must pass; the clean-absence-error test will then skip.
+
+Disposition: **Deferred to a manual user run** — lowest-priority M2 optional (D3-09),
+NOT on the M2 gate. JSON/CSV cover the FR-Q5 pilot-inspection surface today; parquet is
+a convenience the user can enable at will. Nothing was installed or verified in the
+03-09 execution run.

@@ -25,7 +25,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Walking Skeleton (M0)** - Read-only resumable scan + BLAKE3 catalog with mandatory human drive identification, health monitoring, and status (11 plans: 7 original + 3 blocker gap-closures 01-08..01-10 + 1 review gap-closure 01-11 for WR-02/WR-03; verified 13/14 must-haves, 2 hardware-gated items tracked in 01-HUMAN-UAT.md) (completed 2026-07-06)
 - [ ] **Phase 2: Disposition, Ingest & Dedup (M1)** - Tier-1 keep/skip disposition, content-addressed staging with write-path verification, and cross-drive dedup reporting
-- [ ] **Phase 3: Classification (M2)** - Two-tier (rules + local-only LLM), two-stage placement classification with auditability and validated throughput
+- [x] **Phase 3: Classification (M2)** - Two-tier (rules + local-only LLM), two-stage placement classification with auditability and validated throughput (completed 2026-07-08)
 - [ ] **Phase 4: Archive (M3)** - Reviewed move-plan → verified, metadata-preserving, tool-independent archive materialized by atomic rename
 - [ ] **Phase 5: Photos (M4)** - Date-organized memories with companion-file pairing preserved (optional Immich library)
 - [ ] **Phase 6: Retirement (M5)** - Machine-checkable per-drive verification proofs and drive retirement with certificates
@@ -158,7 +158,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Wave 8**
 
-- [ ] 03-09-PLAN.md — FR-Q5 `export` catalog subsets JSON/CSV (zero-dep) + parquet behind verified optional dep
+- [x] 03-09-PLAN.md — FR-Q5 `export` catalog subsets JSON/CSV (zero-dep) + parquet behind verified optional dep
 
 ### Phase 4: Archive (M3)
 
@@ -232,7 +232,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7
 |-------|----------------|--------|-----------|
 | 1. Walking Skeleton (M0) | 11/11 | Complete    | 2026-07-06 |
 | 2. Disposition, Ingest & Dedup (M1) | 0/TBD | Not started | - |
-| 3. Classification (M2) | 8/9 | In Progress|  |
+| 3. Classification (M2) | 9/9 | Complete   | 2026-07-08 |
 | 4. Archive (M3) | 0/TBD | Not started | - |
 | 5. Photos (M4) | 0/TBD | Not started | - |
 | 6. Retirement (M5) | 0/TBD | Not started | - |

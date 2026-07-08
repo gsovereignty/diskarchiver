@@ -257,7 +257,7 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 
 - [ ] **FR-F4** [S] (M4, if Immich): Near-duplicate review via Immich's duplicate utility (OR-1).
 - [ ] **FR-F5** [C] (M4): iPhoto/Aperture/Photos library extraction (osxphotos + raw-folder fallback, OR-4).
-- [ ] **FR-Q5** [C] (M2+): `export` of catalog subsets to JSON/CSV/parquet.
+- [x] **FR-Q5** [C] (M2+): `export` of catalog subsets to JSON/CSV/parquet.
 - [x] **NFR-9** [C] (M0+): Unattended sessions — sleep inhibited via platform adapter; notify on
   completion/error.
 
