@@ -29,8 +29,10 @@ _MIB = 1024 * 1024
 
 # B1/Q-1 researched drive-health defaults (validated against real drives in-phase).
 _DEFAULT_HEALTH_PROFILES: dict[str, dict[str, Any]] = {
-    "default": {  # rotational / flash: error-count dominated
-        "single_read_timeout_s": 30,
+    "default": {  # rotational / flash: error-count + graduated retry-storm
+        "single_read_timeout_s": 300,  # catastrophic single hang still trips immediately
+        "slow_read_threshold_s": 30,  # a read slower than this is "slow"
+        "consecutive_slow_reads_halt": 5,  # 5 slow reads in a row => retry-storm halt
         "consecutive_error_halt": 5,
         "media_kinds": ["rotational", "flash"],
     },
