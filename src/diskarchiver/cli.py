@@ -245,6 +245,15 @@ def report(ctx: click.Context, kind: str, json_output: bool) -> None:
     "placement of the remainder with a CAS excerpt (FR-C3/C4/C5, resumable).",
 )
 @click.option(
+    "--vision",
+    "vision",
+    is_flag=True,
+    default=False,
+    help="Run the OPTIONAL vision slice: FR-S10 thumbnails (CAS->sidecar) + FR-C6 "
+    "coarse routing of EXIF-less images via a local-only vision model. Inert "
+    "unless [vision].enabled is on; fully separable/de-scopable (D3-08).",
+)
+@click.option(
     "--coverage",
     "coverage",
     is_flag=True,
@@ -264,10 +273,11 @@ def classify(
     slug: str | None,
     tier1: bool,
     tier2: bool,
+    vision: bool,
     coverage: bool,
     json_output: bool,
 ) -> None:
-    """Run Tier-1/Tier-2 placement (`<slug> --tier1`/`--tier2`) or report coverage."""
+    """Run Tier-1/Tier-2/vision placement or report coverage (`--tier1`/`--tier2`/`--vision`)."""
     from .commands import classify as impl
 
     _echo(
@@ -276,6 +286,7 @@ def classify(
             slug=slug,
             tier1=tier1,
             tier2=tier2,
+            vision=vision,
             coverage=coverage,
             json_output=json_output,
         )

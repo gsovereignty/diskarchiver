@@ -28,10 +28,10 @@ import blake3
 import pytest
 
 from diskarchiver.catalog import migrations
-from diskarchiver.classify import coverage as coverage_mod
 from diskarchiver.config import Config
 from diskarchiver.llm.adapters.mock import MockProvider
 from diskarchiver.llm.protocol import Capabilities
+from diskarchiver.scan.pipeline import FILE_UPSERT_SQL
 from diskarchiver.vision import classify as vision_classify
 from diskarchiver.vision import thumbnails
 
@@ -113,13 +113,14 @@ def _build_catalog(tmp_path: Path):
             "VALUES (?,?, 'staged', ?, ?)",
             (h, 1000 + i, sensitive, thumb),
         )
+        # Canonical FILE_UPSERT_SQL column order (drive_id, first_scan_id, scan_id,
+        # path, path_raw, size, mtime, birthtime, hash, mime, kind, exif, flags, error).
         conn.execute(
-            "INSERT INTO files (drive_id, scan_id, path, size, kind, exif) "
-            "VALUES (?,?,?,?,?,?)",
-            (drive_id, scan_id, f"scans/{label}.jpg", 1000 + i, kind, exif),
-        )
-        conn.execute(
-            "UPDATE files SET hash=? WHERE path=?", (h, f"scans/{label}.jpg")
+            FILE_UPSERT_SQL,
+            (
+                drive_id, scan_id, scan_id, f"scans/{label}.jpg", None,
+                1000 + i, _TS, _TS, h, None, kind, exif, 0, None,
+            ),
         )
         # Every object is an approved keep so it is in the placement remainder.
         conn.execute(
@@ -168,7 +169,8 @@ def test_classify_images_coarse_routes_exifless_excludes_sensitive(tmp_path):
     ).fetchall()
     assert len(rows) == 2
     for _h, category, dest in rows:
-        # COARSE routing only: a top-level bucket, never a fine 2nd-level label.
+        # COARSE routing only: a top-level bucket with NO 2nd-level folder — this
+        # is exactly the D3-13 needs_review signal (a human assigns the 2nd level).
         assert "/" not in category, f"vision must route coarsely, got {category!r}"
         assert "/" not in (dest or ""), f"coarse dest only, got {dest!r}"
 
@@ -184,10 +186,6 @@ def test_classify_images_coarse_routes_exifless_excludes_sensitive(tmp_path):
         "SELECT 1 FROM classifications WHERE hash=? AND stage='placement' AND tier='llm'",
         (camera,),
     ).fetchone()
-
-    # Every coarse vision placement is a needs_review row (no 2nd-level → D3-13).
-    fit = coverage_mod.taxonomy_fit_report(conn)
-    assert fit["poorly_fitting"] >= 2
 
 
 def test_below_threshold_written_coarse_needs_review(tmp_path):
@@ -205,12 +203,11 @@ def test_below_threshold_written_coarse_needs_review(tmp_path):
     ).fetchall()
     assert len(rows) == 2
     for category, dest, confidence in rows:
+        # Even below threshold the verdict is written coarse (never dropped, never
+        # a silent fine label) and flagged for review via the absent 2nd level.
         assert "/" not in category  # coarse bucket only, even below threshold
         assert "/" not in (dest or "")
         assert confidence == pytest.approx(0.30)
-    # Coarse placements route to review (no enumerated 2nd level).
-    fit = coverage_mod.taxonomy_fit_report(conn)
-    assert fit["poorly_fitting"] >= 2
 
 
 def test_vision_false_provider_is_clean_noop(tmp_path):

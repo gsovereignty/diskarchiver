@@ -32,6 +32,8 @@ from ..catalog.writer import CatalogWriter
 from ..classify import coverage as coverage_mod
 from ..classify import placement_rules
 from ..classify import tier2 as tier2_mod
+from ..vision import classify as vision_mod
+from ..vision import thumbnails
 from . import open_catalog
 
 # Live keep objects on a drive that still need a Tier-1 placement (skip-approved
@@ -132,6 +134,61 @@ def _run_tier2(config_path: str | None, slug: str) -> list[str]:
         conn.close()
 
 
+def _run_vision(config_path: str | None, slug: str) -> list[str]:
+    """Run the OPTIONAL, DE-SCOPABLE vision slice (D3-08): FR-S10 + FR-C6.
+
+    Generates thumbnails from CAS bytes for the EXIF-less image candidates, then
+    coarsely routes them via the config-selected (local-only) vision provider.
+    Inert unless ``[vision].enabled`` is on (the whole slice can be dropped with
+    no effect on the rest of Phase 3); a non-vision provider makes the routing a
+    clean no-op. The run is catalog-wide per unique object (the slug validates the
+    drive and scopes the summary), mirroring ``--tier1``/``--tier2``.
+    """
+    cfg, conn = open_catalog(config_path)
+    try:
+        _resolve_drive(conn, slug)  # clean ClickException on an unknown slug
+        if not thumbnails.vision_enabled(cfg):
+            return [
+                f"Vision on '{slug}': disabled ([vision].enabled is off) — the "
+                "de-scopable slice is inert (D3-08); nothing done."
+            ]
+        try:
+            provider = llm.get_provider(cfg)
+        except llm.LLMConfigError as exc:
+            raise click.ClickException(str(exc)) from exc
+
+        # 1. FR-S10: thumbnails from CAS → destination sidecars (never a source).
+        thumbed = 0
+        writer = CatalogWriter(conn)
+        writer.start()
+        try:
+            for item in vision_mod.select_vision_candidates(conn):
+                if thumbnails.make_thumbnail(cfg, conn, writer, item["hash"]):
+                    thumbed += 1
+        finally:
+            writer.close()
+        conn.commit()
+
+        # 2. FR-C6: coarse vision routing over the thumbnails (gated by caps.vision).
+        result = vision_mod.classify_images(conn, provider, cfg)
+        events.emit(conn, "classify-vision", slug, {"thumbnails": thumbed, **result})
+        conn.commit()
+
+        if not result["vision"]:
+            return [
+                f"Vision on '{slug}': {thumbed} thumbnail(s) generated, but the "
+                "configured provider is not vision-capable — routing skipped "
+                "(clean no-op, D3-08 separability)."
+            ]
+        return [
+            f"Vision on '{slug}': {thumbed} thumbnail(s) generated, "
+            f"{result['placed']} EXIF-less image(s) coarsely routed to a top-level "
+            "bucket for review (FR-S10/FR-C6)."
+        ]
+    finally:
+        conn.close()
+
+
 def _render_coverage(cov: dict, fit: dict) -> list[str]:
     lines: list[str] = []
     lines.append(
@@ -217,10 +274,11 @@ def run(
     *,
     tier1: bool = False,
     tier2: bool = False,
+    vision: bool = False,
     coverage: bool = False,
     json_output: bool = False,
 ) -> list[str]:
-    """Dispatch the ``classify`` verb: Tier-1/Tier-2 run or coverage report."""
+    """Dispatch the ``classify`` verb: Tier-1/Tier-2/vision run or coverage report."""
     if tier1:
         if not slug:
             raise click.ClickException(
@@ -233,9 +291,16 @@ def run(
                 "classify --tier2 needs a drive slug: 'classify <slug> --tier2'."
             )
         return _run_tier2(config_path, slug)
+    if vision:
+        if not slug:
+            raise click.ClickException(
+                "classify --vision needs a drive slug: 'classify <slug> --vision'."
+            )
+        return _run_vision(config_path, slug)
     if coverage:
         return _run_coverage(config_path, json_output)
     raise click.ClickException(
         "classify needs a mode: '<slug> --tier1' (run placement), '<slug> --tier2' "
-        "(run the local LLM), or '--coverage' (report)."
+        "(run the local LLM), '<slug> --vision' (coarse-route EXIF-less images), "
+        "or '--coverage' (report)."
     )
