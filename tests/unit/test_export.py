@@ -228,3 +228,48 @@ def test_unknown_subset_raises_clickexception(catalog_config) -> None:
     config_path, _ = catalog_config
     with pytest.raises(click.ClickException):
         export.run(config_path, subset="bogus", fmt="json")
+
+
+# ── parquet (optional-dependency path) ────────────────────────────────────────
+
+
+@pytest.mark.skipif(
+    _HAS_PYARROW, reason="pyarrow is installed — the clean-absence error cannot fire"
+)
+def test_parquet_without_pyarrow_is_a_clean_clickexception(catalog_config, tmp_path) -> None:
+    """With pyarrow absent, parquet is a clean actionable error, never an ImportError."""
+    config_path, _ = catalog_config
+    out_file = tmp_path / "subset.parquet"
+    with pytest.raises(click.ClickException) as exc:
+        export.run(config_path, fmt="parquet", out=os.fspath(out_file))
+    # Names the optional dependency and points at a zero-dep alternative — not a traceback.
+    assert "pyarrow" in str(exc.value).lower()
+    assert not out_file.exists()  # nothing written on the failed path
+
+
+def test_parquet_requires_an_out_path(catalog_config) -> None:
+    """parquet is binary — writing to stdout is a clean user error (independent of pyarrow)."""
+    config_path, _ = catalog_config
+    with pytest.raises(click.ClickException):
+        export.run(config_path, fmt="parquet", out=None)
+
+
+@pytest.mark.skipif(not _HAS_PYARROW, reason="pyarrow not installed (optional dep, deferred)")
+def test_parquet_round_trips_the_selected_rows_when_pyarrow_present(
+    catalog_config, tmp_path
+) -> None:
+    import pyarrow.parquet as pq  # noqa: PLC0415 — only reached when pyarrow is present
+
+    config_path, _ = catalog_config
+    out_file = tmp_path / "subset.parquet"
+    export.run(config_path, fmt="parquet", out=os.fspath(out_file), stage="placement", tier="llm")
+    table = pq.read_table(os.fspath(out_file))
+    records = table.to_pylist()
+    assert len(records) == 1
+    row = records[0]
+    assert row["hash"] == _digest(_LLM_HASH_LABEL).hex()
+    assert row["category"] == _LLM_CATEGORY
+    assert row["source"] == _LLM_SOURCE
+    assert row["confidence"] == _LLM_CONFIDENCE
+    assert row["status"] == "proposed"
+    assert row["input_digest"] == _LLM_INPUT_DIGEST
