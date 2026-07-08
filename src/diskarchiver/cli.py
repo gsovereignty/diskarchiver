@@ -228,6 +228,63 @@ def report(ctx: click.Context, kind: str, json_output: bool) -> None:
 
 
 @main.command()
+@click.option(
+    "--subset",
+    "subset",
+    type=click.Choice(["classifications", "objects"]),
+    default="classifications",
+    help="Which catalog slice to export (default: classifications joined to objects).",
+)
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["json", "csv", "parquet"]),
+    default="json",
+    help="Output codec. json/csv are zero-dependency; parquet needs the optional "
+    "'pyarrow' package (a clean error if absent). [FR-Q5]",
+)
+@click.option(
+    "--out",
+    "out",
+    type=click.Path(dir_okay=False, path_type=str),
+    default=None,
+    help="Write to this file instead of stdout (required for parquet).",
+)
+@click.option("--stage", "stage", default=None, help="Filter: disposition | placement.")
+@click.option("--tier", "tier", default=None, help="Filter: rule | llm | manual.")
+@click.option(
+    "--status",
+    "status",
+    default=None,
+    help="Filter: proposed | approved | modified | rejected | superseded.",
+)
+@click.pass_context
+def export(
+    ctx: click.Context,
+    subset: str,
+    fmt: str,
+    out: str | None,
+    stage: str | None,
+    tier: str | None,
+    status: str | None,
+) -> None:
+    """Export a catalog subset to JSON/CSV/parquet — the pilot-inspection surface (FR-Q5)."""
+    from .commands import export as impl
+
+    _echo(
+        impl.run(
+            ctx.obj[CONFIG_OBJ_KEY],
+            subset=subset,
+            fmt=fmt,
+            out=out,
+            stage=stage,
+            tier=tier,
+            status=status,
+        )
+    )
+
+
+@main.command()
 @click.argument("slug", required=False)
 @click.option(
     "--tier1",

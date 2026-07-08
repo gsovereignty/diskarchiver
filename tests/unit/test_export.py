@@ -51,8 +51,9 @@ def catalog_config(tmp_path):
     placement row = 13 rows, of which 8 are ``stage='placement'`` and exactly 1 is
     ``tier='llm'``.
     """
-    from diskarchiver.catalog import db, migrations
     from fixtures.catalog_m1 import build_m1_catalog
+
+    from diskarchiver.catalog import db, migrations
 
     catalog_path = tmp_path / "m1.sqlite"
     conn = build_m1_catalog(os.fspath(catalog_path))
