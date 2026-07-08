@@ -76,6 +76,11 @@ class Config:
     #: Tier-2 classification tuning (placement excerpt size, D3-11 thresholds).
     #: Loaded from the ``[classify]`` TOML table via the same ``_overlay`` merge.
     classify: dict[str, Any] = field(default_factory=dict)
+    #: Optional, DE-SCOPABLE vision slice (D3-08 / FR-S10 + FR-C6). Loaded from the
+    #: ``[vision]`` TOML table via the same ``_overlay`` merge. Baked default is
+    #: EMPTY ⇒ ``enabled`` is falsey ⇒ the whole slice is inert unless the user
+    #: explicitly turns it on; disabling it leaves the rest of Phase 3 untouched.
+    vision: dict[str, Any] = field(default_factory=dict)
 
 
 def _overlay(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -210,5 +215,7 @@ def load(path: str | None = None) -> Config:
             cfg.llm = _overlay(cfg.llm, data["llm"])
         if isinstance(data.get("classify"), dict):
             cfg.classify = _overlay(cfg.classify, data["classify"])
+        if isinstance(data.get("vision"), dict):
+            cfg.vision = _overlay(cfg.vision, data["vision"])
 
     return cfg

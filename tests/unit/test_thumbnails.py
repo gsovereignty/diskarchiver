@@ -132,7 +132,8 @@ def test_make_thumbnail_disabled_is_inert(tmp_path, tmp_catalog):
 
     assert ok is False
     assert called is False, "a disabled slice must never invoke the extractor"
-    assert not os.path.exists(thumb_sidecar := thumbnails.thumb_sidecar_path(_staging(dest), digest))
+    sidecar = thumbnails.thumb_sidecar_path(_staging(dest), digest)
+    assert not os.path.exists(sidecar)
     (thumb,) = tmp_catalog.execute(
         "SELECT thumb FROM objects WHERE hash=?", (digest,)
     ).fetchone()
