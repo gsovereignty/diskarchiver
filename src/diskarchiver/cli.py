@@ -295,6 +295,15 @@ def export(
 @main.command()
 @click.argument("slug", required=False)
 @click.option(
+    "--disposition",
+    "disposition",
+    is_flag=True,
+    default=False,
+    help="Compose keep-dominance keep/skip verdicts from already-hashed files "
+    "(backfills the objects layer; NO source re-read). Use when a drive was scanned "
+    "with 'scan' or its 'capture' health-halted before the disposition step.",
+)
+@click.option(
     "--tier1",
     "tier1",
     is_flag=True,
@@ -335,6 +344,15 @@ def export(
     "only — candidate Tier-1 rules stay human-approved, never auto-applied (§8.6.1).",
 )
 @click.option(
+    "--limit",
+    "limit",
+    type=int,
+    default=None,
+    help="With --tier2: bound the placement remainder to a representative sample of "
+    "N objects stratified across kinds (images/docs/audio/video/archives), instead of "
+    "the full remainder. For bounded dry-runs; the full pass otherwise (~36 h on 65k).",
+)
+@click.option(
     "--json",
     "json_output",
     is_flag=True,
@@ -345,25 +363,29 @@ def export(
 def classify(
     ctx: click.Context,
     slug: str | None,
+    disposition: bool,
     tier1: bool,
     tier2: bool,
     vision: bool,
     coverage: bool,
     feedback: bool,
+    limit: int | None,
     json_output: bool,
 ) -> None:
-    """Run Tier-1/Tier-2/vision placement or report coverage (`--tier1`/`--tier2`/`--vision`)."""
+    """Run disposition/Tier-1/Tier-2/vision placement or report coverage."""
     from .commands import classify as impl
 
     _echo(
         impl.run(
             ctx.obj[CONFIG_OBJ_KEY],
             slug=slug,
+            disposition=disposition,
             tier1=tier1,
             tier2=tier2,
             vision=vision,
             coverage=coverage,
             feedback=feedback,
+            limit=limit,
             json_output=json_output,
         )
     )

@@ -32,6 +32,7 @@ from ..catalog.writer import CatalogWriter
 from ..classify import coverage as coverage_mod
 from ..classify import placement_rules
 from ..classify import tier2 as tier2_mod
+from ..disposition import rules as disposition_rules
 from ..feedback import miner as miner_mod
 from ..vision import classify as vision_mod
 from ..vision import thumbnails
@@ -106,7 +107,45 @@ def _run_tier1(config_path: str | None, slug: str) -> list[str]:
         conn.close()
 
 
-def _run_tier2(config_path: str | None, slug: str, *, use_feedback: bool = False) -> list[str]:
+def _run_disposition(config_path: str | None, slug: str) -> list[str]:
+    """Compose rule dispositions for an already-scanned drive — NO source re-read.
+
+    Runs the same keep-dominance composition ``capture`` runs after its walk
+    (``disposition.rules.compose_object_dispositions``, capture.py:339): it reads
+    committed ``files`` rows, backfills the ``objects`` layer, and writes one
+    ``proposed`` ``stage='disposition' tier='rule'`` verdict per unique object. This
+    gives a drive scanned with ``scan`` (walk+hash only) — or one whose ``capture``
+    health-halted before the disposition step — its per-object keep/skip verdicts
+    with no re-hash of the source drive. Idempotent; the run is catalog-wide per
+    unique object (like ``--tier1``), the slug validates/scopes the drive.
+    """
+    cfg, conn = open_catalog(config_path)
+    try:
+        drive_id = _resolve_drive(conn, slug)
+        junk_rules = config_mod.load_rule_pack("junk").sections
+
+        writer = CatalogWriter(conn)
+        writer.start()
+        try:
+            classified = disposition_rules.compose_object_dispositions(
+                conn, writer, drive_id, junk_rules
+            )
+        finally:
+            writer.close()
+        # Command-level audit event, atomic with the disposition commit (writer idle).
+        events.emit(conn, "classify-disposition", slug, {"objects_classified": classified})
+        conn.commit()
+        return [
+            f"Disposition on '{slug}': {classified} object(s) classified by "
+            f"keep-dominance rule (objects backfilled from hashed files; no re-walk)."
+        ]
+    finally:
+        conn.close()
+
+
+def _run_tier2(
+    config_path: str | None, slug: str, *, use_feedback: bool = False, limit: int | None = None
+) -> list[str]:
     """Run the full Tier-2 pass (disposition trees + placement remainder) for a drive.
 
     Resolves the bound drive (the run is catalog-wide per unique object, like
@@ -135,15 +174,21 @@ def _run_tier2(config_path: str | None, slug: str, *, use_feedback: bool = False
             exemplars = miner_mod.mine_corrections(conn).exemplars
 
         result = tier2_mod.run_tier2(
-            conn, provider, cfg, exemplars=exemplars, drive_id=None
+            conn, provider, cfg, exemplars=exemplars, drive_id=None, limit=limit
         )
-        events.emit(conn, "classify-tier2", slug, {**result, "exemplars": len(exemplars)})
+        events.emit(
+            conn,
+            "classify-tier2",
+            slug,
+            {**result, "exemplars": len(exemplars), "limit": limit},
+        )
         conn.commit()
         fb = (
             f" (with {len(exemplars)} mined FR-C7 exemplar(s))" if use_feedback else ""
         )
+        bound = f" [placement bounded to {limit} representative object(s)]" if limit else ""
         return [
-            f"Tier-2 on '{slug}'{fb}: {result['trees']} ambiguous tree(s) dispositioned, "
+            f"Tier-2 on '{slug}'{fb}{bound}: {result['trees']} ambiguous tree(s) dispositioned, "
             f"{result['propagated']} member disposition(s) propagated, "
             f"{result['placed']} object(s) placed."
         ]
@@ -289,14 +334,22 @@ def run(
     config_path: str | None,
     slug: str | None = None,
     *,
+    disposition: bool = False,
     tier1: bool = False,
     tier2: bool = False,
     vision: bool = False,
     coverage: bool = False,
     feedback: bool = False,
+    limit: int | None = None,
     json_output: bool = False,
 ) -> list[str]:
-    """Dispatch the ``classify`` verb: Tier-1/Tier-2/vision run or coverage report."""
+    """Dispatch the ``classify`` verb: disposition/Tier-1/Tier-2/vision run or coverage."""
+    if disposition:
+        if not slug:
+            raise click.ClickException(
+                "classify --disposition needs a drive slug: 'classify <slug> --disposition'."
+            )
+        return _run_disposition(config_path, slug)
     if tier1:
         if not slug:
             raise click.ClickException(
@@ -308,7 +361,9 @@ def run(
             raise click.ClickException(
                 "classify --tier2 needs a drive slug: 'classify <slug> --tier2'."
             )
-        return _run_tier2(config_path, slug, use_feedback=feedback)
+        if limit is not None and limit <= 0:
+            raise click.ClickException("classify --tier2 --limit must be a positive integer.")
+        return _run_tier2(config_path, slug, use_feedback=feedback, limit=limit)
     if vision:
         if not slug:
             raise click.ClickException(
@@ -318,7 +373,8 @@ def run(
     if coverage:
         return _run_coverage(config_path, json_output)
     raise click.ClickException(
-        "classify needs a mode: '<slug> --tier1' (run placement), '<slug> --tier2' "
-        "(run the local LLM), '<slug> --vision' (coarse-route EXIF-less images), "
-        "or '--coverage' (report)."
+        "classify needs a mode: '<slug> --disposition' (compose rule keep/skip "
+        "verdicts), '<slug> --tier1' (run placement), '<slug> --tier2' (run the "
+        "local LLM), '<slug> --vision' (coarse-route EXIF-less images), or "
+        "'--coverage' (report)."
     )

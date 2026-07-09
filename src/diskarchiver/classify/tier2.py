@@ -119,9 +119,15 @@ def _run_placement(
     threshold: float,
     capabilities,
     exemplars,
+    limit: int | None = None,
 ) -> int:
-    """Run the FR-C3 placement stage over the kept remainder; return rows written."""
-    items = batch.select_remainder(conn)
+    """Run the FR-C3 placement stage over the kept remainder; return rows written.
+
+    ``limit`` bounds the remainder to a representative kind-stratified sample
+    (:func:`batch.select_remainder`) for bounded dry-runs; ``None`` = the full
+    remainder.
+    """
+    items = batch.select_remainder(conn, limit=limit)
     done = _completed_hashes(conn, source)
     items = [i for i in items if i["hash"] not in done]  # resume: skip completed
     if not items:
@@ -167,13 +173,20 @@ def _run_placement(
     return written
 
 
-def run_tier2(conn: sqlite3.Connection, provider, cfg, *, exemplars=(), drive_id=None) -> dict:
+def run_tier2(
+    conn: sqlite3.Connection, provider, cfg, *, exemplars=(), drive_id=None, limit=None
+) -> dict:
     """Run the full Tier-2 pass (disposition trees + placement remainder).
 
     Returns ``{"trees", "propagated", "placed"}`` counts. Thresholds and the
     excerpt size come from ``cfg.classify`` (pilot-tunable, D3-11/Q-8). Idempotent
     and resumable: committed batches survive interruption and are skipped on
     re-run; unchanged inputs reproduce identical rows.
+
+    ``limit`` (when set) bounds the PLACEMENT stage to a representative
+    kind-stratified sample of that many objects — for bounded dry-runs against a
+    live endpoint; the disposition-tree stage is unaffected. ``None`` runs the full
+    remainder.
     """
     model = _model_name(cfg)
     classify_cfg = _classify_cfg(cfg)
@@ -207,7 +220,7 @@ def run_tier2(conn: sqlite3.Connection, provider, cfg, *, exemplars=(), drive_id
     placed = _run_placement(
         conn, provider, cfg,
         prompt_version=place_pv, source=place_source, threshold=place_threshold,
-        capabilities=caps, exemplars=exemplars,
+        capabilities=caps, exemplars=exemplars, limit=limit,
     )
 
     return {"trees": len(tree_results), "propagated": propagated, "placed": placed}

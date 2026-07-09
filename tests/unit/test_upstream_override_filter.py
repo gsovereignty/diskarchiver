@@ -94,3 +94,41 @@ def test_remainder_excludes_tier1_placed_objects(m1_catalog) -> None:
     # photo-canon-raw and quarterly-report both carry a Tier-1 placement row.
     assert _digest("photo-canon-raw").hex() not in ids
     assert _digest("quarterly-report").hex() not in ids
+
+
+def test_stratified_sample_spans_kinds_and_is_deterministic() -> None:
+    """``_stratified_sample`` takes a representative round-robin sample across kinds
+    (not the first-N — which by hash order would be one kind), returns a
+    hash-ordered subset (NFR-2 resume-stable), and is deterministic across runs."""
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE files (hash BLOB, kind TEXT, missing_since_scan_id INTEGER)")
+    rows = (
+        [(_digest(f"img-{i:02d}"), "image", None) for i in range(12)]
+        + [(_digest(f"doc-{i:02d}"), "document", None) for i in range(4)]
+        + [(_digest(f"aud-{i:02d}"), "audio", None) for i in range(2)]
+    )
+    conn.executemany(
+        "INSERT INTO files (hash, kind, missing_since_scan_id) VALUES (?,?,?)", rows
+    )
+    conn.commit()
+
+    hashes = sorted(r[0] for r in rows)  # the hash-ordered remainder
+    picked = batch._stratified_sample(conn, hashes, 6)
+
+    assert len(picked) == 6
+    assert picked == sorted(picked)  # hash-ordered → batch/resume keys reproducible
+    kinds = {conn.execute(batch._KIND_FOR_HASH_SQL, (h,)).fetchone()[0] for h in picked}
+    assert kinds == {"image", "document", "audio"}  # every present kind represented
+    assert batch._stratified_sample(conn, hashes, 6) == picked  # deterministic
+
+
+def test_select_remainder_limit_none_returns_full_set(m1_catalog) -> None:
+    """``limit=None`` is the unchanged full-remainder behaviour (no sampling)."""
+    _add_keep(m1_catalog, "old-backup-zip")
+    _place(m1_catalog)
+
+    assert _ids(batch.select_remainder(m1_catalog, limit=None)) == _ids(
+        batch.select_remainder(m1_catalog)
+    )

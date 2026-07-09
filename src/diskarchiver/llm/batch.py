@@ -157,16 +157,62 @@ ORDER BY c.hash
 
 _OBJECT_SIZE_SQL = "SELECT size FROM objects WHERE hash=?"
 
+# Representative kind for a hash (prefer a non-null kind; deterministic tiebreak).
+_KIND_FOR_HASH_SQL = (
+    "SELECT kind FROM files "
+    "WHERE hash=? AND missing_since_scan_id IS NULL "
+    "ORDER BY (kind IS NULL), kind LIMIT 1"
+)
 
-def select_remainder(conn: sqlite3.Connection) -> list[dict]:
+
+def _stratified_sample(
+    conn: sqlite3.Connection, hashes: list[bytes], limit: int
+) -> list[bytes]:
+    """Deterministic round-robin sample of ``hashes`` across ``files.kind``, ≤ ``limit``.
+
+    Groups the (hash-ordered) remainder by representative kind and takes items
+    round-robin across kinds, so every kind present (images, documents, audio,
+    video, archives, …) is represented rather than the first-N — which, by hash
+    order, would be dominated by one kind. Returns a HASH-ordered subset so batch
+    composition and the NFR-2 resume keys stay reproducible across runs.
+    """
+    by_kind: dict[str, list[bytes]] = {}
+    for h in hashes:
+        row = conn.execute(_KIND_FOR_HASH_SQL, (h,)).fetchone()
+        kind = row[0] if row and row[0] else "(none)"
+        by_kind.setdefault(kind, []).append(h)
+    ordered_kinds = sorted(by_kind)
+    picked: list[bytes] = []
+    depth = 0
+    while len(picked) < limit and any(depth < len(by_kind[k]) for k in ordered_kinds):
+        for k in ordered_kinds:
+            if depth < len(by_kind[k]):
+                picked.append(by_kind[k][depth])
+                if len(picked) >= limit:
+                    break
+        depth += 1
+    return sorted(picked)
+
+
+def select_remainder(
+    conn: sqlite3.Connection, limit: int | None = None
+) -> list[dict]:
     """Yield the Tier-2 PLACEMENT input set (D3-04-filtered), ordered by hash.
 
     Each item is ``{id (hex hash), hash (bytes), stage='placement', directories
     (FR-Q4 ranked), size, mime, exif}`` — with NO excerpt (the CAS excerpt is
     attached upstream of the provider by ``classify/tier2.py``). Read-only.
+
+    When ``limit`` is set and the remainder is larger, the set is reduced to a
+    deterministic sample of ``limit`` objects stratified across kinds
+    (:func:`_stratified_sample`) — for bounded dry-runs — otherwise the full
+    remainder is returned unchanged.
     """
+    hashes = [h for (h,) in conn.execute(_REMAINDER_SQL).fetchall()]
+    if limit is not None and len(hashes) > limit:
+        hashes = _stratified_sample(conn, hashes, limit)
     items: list[dict] = []
-    for (h,) in conn.execute(_REMAINDER_SQL).fetchall():
+    for h in hashes:
         (size,) = conn.execute(_OBJECT_SIZE_SQL, (h,)).fetchone()
         directories = [d for d, _n in provenance.ranked_dirs(conn, h)]
         items.append(
