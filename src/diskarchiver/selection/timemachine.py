@@ -41,10 +41,10 @@ from dataclasses import dataclass
 
 from diskarchiver import events
 from diskarchiver.catalog.writer import CatalogWriter
-from diskarchiver.disposition import treehash
+from diskarchiver.selection import treehash
 from diskarchiver.scan import hasher, walk
 
-_log = logging.getLogger("diskarchiver.disposition.timemachine")
+_log = logging.getLogger("diskarchiver.selection.timemachine")
 
 #: The verbatim SPEC §10 tree-instance kind for a Time Machine backup (FR-S12).
 TIME_MACHINE_KIND = "backup:time-machine"

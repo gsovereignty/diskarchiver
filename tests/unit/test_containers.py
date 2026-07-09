@@ -22,8 +22,8 @@ import tarfile
 import zipfile
 from pathlib import Path
 
-from diskarchiver.disposition.bundles import BundleConfig
-from diskarchiver.disposition.containers import is_container, zip_members
+from diskarchiver.selection.bundles import BundleConfig
+from diskarchiver.selection.containers import is_container, zip_members
 
 _CFG = BundleConfig.from_sections(
     {"flat_never_bundles": [".dmg", ".sparseimage", ".ipa", ".xip"]}

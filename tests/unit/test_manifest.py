@@ -17,7 +17,7 @@ import sqlite3
 
 import pytest
 
-from diskarchiver.disposition import manifest
+from diskarchiver.selection import manifest
 
 _NOW = "2026-07-07T00:00:00Z"
 

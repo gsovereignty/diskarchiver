@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from diskarchiver.classify.placement_rules import NINE_BUCKETS
-from diskarchiver.disposition.rules import SKIP_REASONS
+from diskarchiver.selection.rules import SKIP_REASONS
 from diskarchiver.llm import schema as sch
 from diskarchiver.llm.validate import SchemaError, validate
 

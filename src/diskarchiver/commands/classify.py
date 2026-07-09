@@ -32,7 +32,7 @@ from ..catalog.writer import CatalogWriter
 from ..classify import coverage as coverage_mod
 from ..classify import placement_rules
 from ..classify import tier2 as tier2_mod
-from ..disposition import rules as disposition_rules
+from ..selection import rules as disposition_rules
 from ..feedback import miner as miner_mod
 from ..vision import classify as vision_mod
 from ..vision import thumbnails

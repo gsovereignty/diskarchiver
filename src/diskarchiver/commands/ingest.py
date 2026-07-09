@@ -39,7 +39,7 @@ from .. import events
 from ..cas import cleanup as cas_cleanup
 from ..cas import store as cas_store
 from ..catalog.writer import CatalogWriter
-from ..disposition import manifest
+from ..selection import manifest
 from . import open_catalog
 from .preflight_dest import latest_preflight_verdict
 

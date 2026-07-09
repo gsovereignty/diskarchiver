@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from diskarchiver.classify.placement_rules import NINE_BUCKETS
-from diskarchiver.disposition.rules import SKIP_REASONS
+from diskarchiver.selection.rules import SKIP_REASONS
 
 
 @dataclass(frozen=True)

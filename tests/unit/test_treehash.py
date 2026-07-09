@@ -15,8 +15,8 @@ All fixtures are hand-built ``Member`` dataclasses: no OS, no DB.
 
 from __future__ import annotations
 
-from diskarchiver.disposition import treehash
-from diskarchiver.disposition.treehash import Member, compute_tree_hash
+from diskarchiver.selection import treehash
+from diskarchiver.selection.treehash import Member, compute_tree_hash
 
 # A trio of distinct 32-byte content digests (byte i repeated 32×).
 H_A = bytes([0xAA]) * 32

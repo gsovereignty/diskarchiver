@@ -32,7 +32,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from diskarchiver.disposition import treehash
+from diskarchiver.selection import treehash
 
 #: Rule-pack keys handled specially by :meth:`BundleConfig.from_sections`; every
 #: other list-of-strings section is treated as a suffix family (FR-S7 curated list).

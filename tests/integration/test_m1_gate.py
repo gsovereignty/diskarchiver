@@ -46,7 +46,7 @@ from diskarchiver.commands import capture as capture_cmd
 from diskarchiver.commands import dupes as dupes_cmd
 from diskarchiver.commands import ingest as ingest_cmd
 from diskarchiver.commands import preflight_dest
-from diskarchiver.disposition import rules as disposition_rules
+from diskarchiver.selection import rules as disposition_rules
 from diskarchiver.platform.base import DestinationCapabilities
 from diskarchiver.scan import capture, health
 

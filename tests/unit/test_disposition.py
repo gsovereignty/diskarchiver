@@ -18,7 +18,7 @@ import pytest
 
 from diskarchiver import config
 from diskarchiver.catalog.writer import CatalogWriter
-from diskarchiver.disposition import rules
+from diskarchiver.selection import rules
 
 
 @pytest.fixture

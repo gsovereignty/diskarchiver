@@ -52,7 +52,7 @@ from dataclasses import dataclass
 import click
 
 from .. import events
-from ..disposition import junk
+from ..selection import junk
 from . import hasher, signals, walk
 from .pipeline import _read_header
 
@@ -202,7 +202,7 @@ def capture_drive(
                         exif_json = json.dumps(data)
         if bundle_config is not None:
             suffix = os.path.splitext(path)[1]
-            from ..disposition import containers  # local import: optional detector
+            from ..selection import containers  # local import: optional detector
 
             if containers.is_container(kind, suffix, bundle_config):
                 extra_flags |= walk.FLAG_CONTAINER
@@ -211,7 +211,7 @@ def capture_drive(
     def _sensitive_hit(abs_path, path, name, mime, header, size) -> bool:
         if sensitive_config is None:
             return False
-        from ..disposition import sensitive as sensitive_mod  # local import: optional
+        from ..selection import sensitive as sensitive_mod  # local import: optional
 
         hit = sensitive_mod.detect_sensitive(
             abs_path,
@@ -301,7 +301,7 @@ def capture_drive(
                     entry.abs_path, entry.path, name, mime, header, entry.size
                 )
                 if sensitive:
-                    from ..disposition import sensitive as sensitive_mod
+                    from ..selection import sensitive as sensitive_mod
 
                     flags = sensitive_mod.apply_force_keep(flags)
 

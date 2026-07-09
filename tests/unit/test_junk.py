@@ -15,7 +15,7 @@ from __future__ import annotations
 import pytest
 
 from diskarchiver import config
-from diskarchiver.disposition import junk
+from diskarchiver.selection import junk
 
 
 @pytest.fixture

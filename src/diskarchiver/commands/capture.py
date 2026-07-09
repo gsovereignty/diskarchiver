@@ -30,8 +30,8 @@ import click
 from .. import __version__, events
 from ..catalog.writer import CatalogWriter
 from ..config import load_rule_pack
-from ..disposition import rules as disposition_rules
-from ..disposition.bundles import BundleConfig
+from ..selection import rules as disposition_rules
+from ..selection.bundles import BundleConfig
 from ..scan import capture, hasher, health
 from . import open_catalog, resolve_platform
 from .preflight_dest import latest_preflight_verdict
@@ -309,7 +309,7 @@ def run(config_path: str | None, slug: str) -> list[str]:
         # ── Time Machine detection (02-07) — macOS-attach-only; guarded so a
         #    non-TM test/platform is a clean no-op. ───────────────────────────────
         if getattr(platform, "is_time_machine_volume", None) is not None:
-            from ..disposition import timemachine
+            from ..selection import timemachine
 
             tm_writer = CatalogWriter(
                 conn,

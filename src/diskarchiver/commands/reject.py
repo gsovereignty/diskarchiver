@@ -16,7 +16,7 @@ from __future__ import annotations
 import click
 
 from .. import events
-from ..disposition import decisions, manifest
+from ..selection import decisions, manifest
 from . import open_catalog
 from .approve import parse_selector, resolve_drive
 

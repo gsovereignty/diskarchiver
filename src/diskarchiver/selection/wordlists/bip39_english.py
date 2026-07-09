@@ -4,7 +4,7 @@ Public-domain reference data vendored verbatim from the canonical BIP-0039 Engli
 wordlist (bitcoin/bips ``bip-0039/english.txt``), one word per entry, lexicographically
 ordered. This is NOT secret material: it is the fixed public dictionary that maps each
 11-bit index to a word (FR-S11, D2-09). A truncated or reordered list would silently
-reduce sensitive-detection recall, so :mod:`diskarchiver.disposition.wordlists` asserts
+reduce sensitive-detection recall, so :mod:`diskarchiver.selection.wordlists` asserts
 the exact length 2048 at load time and the test-suite validates the canonical
 zero-entropy reference vector.
 

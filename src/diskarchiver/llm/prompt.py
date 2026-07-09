@@ -33,7 +33,7 @@ from pathlib import Path
 import blake3
 
 from diskarchiver.classify.placement_rules import NINE_BUCKETS
-from diskarchiver.disposition.rules import SKIP_REASONS
+from diskarchiver.selection.rules import SKIP_REASONS
 from diskarchiver.llm.schema import schema_for, to_json_schema
 
 #: The shipped FR-C1 taxonomy, anchored at the repo root so the byte-identical

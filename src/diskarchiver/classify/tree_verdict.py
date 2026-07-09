@@ -43,7 +43,7 @@ import sqlite3
 import blake3
 
 from diskarchiver import events
-from diskarchiver.disposition import rules
+from diskarchiver.selection import rules
 from diskarchiver.llm import batch
 from diskarchiver.llm import prompt as prompt_mod
 from diskarchiver.llm.retry import SUPERSEDE_ON_PROMPT_CHANGE_SQL, run_batch, tier2_source

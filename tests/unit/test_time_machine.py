@@ -150,7 +150,7 @@ def test_mount_snapshot_rejects_bad_inputs(monkeypatch) -> None:
 import contextlib  # noqa: E402
 
 from diskarchiver.catalog.writer import CatalogWriter  # noqa: E402
-from diskarchiver.disposition import rules, timemachine  # noqa: E402
+from diskarchiver.selection import rules, timemachine  # noqa: E402
 
 _NOW = "2020-01-01T00:00:00Z"
 

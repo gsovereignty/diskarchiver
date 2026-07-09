@@ -17,7 +17,7 @@ from __future__ import annotations
 import sqlite3
 
 from diskarchiver.catalog import migrations
-from diskarchiver.disposition import decisions
+from diskarchiver.selection import decisions
 
 _NOW = "2026-07-07T00:00:00Z"
 

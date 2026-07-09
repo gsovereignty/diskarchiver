@@ -20,7 +20,7 @@ from pathlib import Path
 
 from diskarchiver.catalog import db, migrations
 from diskarchiver.catalog.writer import CatalogWriter
-from diskarchiver.disposition import timemachine
+from diskarchiver.selection import timemachine
 from diskarchiver.platform.base import TimeMachineSnapshot
 from diskarchiver.scan import walk
 from diskarchiver.scan.walk import FLAG_HARDLINK_DUP

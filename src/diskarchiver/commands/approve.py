@@ -21,7 +21,7 @@ import sqlite3
 import click
 
 from .. import events
-from ..disposition import decisions, manifest
+from ..selection import decisions, manifest
 from . import open_catalog
 
 
@@ -72,7 +72,7 @@ def reason_for_dir(
 
 
 def _pick_reason(rows) -> tuple[str | None, str | None]:
-    from ..disposition import rules
+    from ..selection import rules
 
     reason_to_source: dict[str, str] = {}
     for category, source in rows:

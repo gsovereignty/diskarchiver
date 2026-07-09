@@ -1,6 +1,6 @@
 """Tier-1 deterministic placement engine — FR-C2, the ≥80%-coverage path.
 
-The direct sibling of :mod:`diskarchiver.disposition.rules`: it is
+The direct sibling of :mod:`diskarchiver.selection.rules`: it is
 ``rules.py`` with ``stage='placement'`` and a category drawn from
 ``categories.toml``'s ``tier1_category_map`` (kind → taxonomy destination) plus
 the RESEARCH Pitfall-7 path-signal document rules. Its job is to place every

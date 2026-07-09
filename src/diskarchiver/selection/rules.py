@@ -30,7 +30,7 @@ from dataclasses import dataclass
 
 from diskarchiver import events
 from diskarchiver.catalog.writer import CatalogWriter
-from diskarchiver.disposition import junk
+from diskarchiver.selection import junk
 
 #: The keep disposition category (FR-C9).
 KEEP = "keep"

@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import zipfile
 
-from diskarchiver.disposition.bundles import BundleConfig
+from diskarchiver.selection.bundles import BundleConfig
 
 #: OR-3 whole-ingest container families not reliably surfaced by magic-byte MIME.
 #: (mail stores and disk images that ``derive_kind`` may not tag as "archive".)

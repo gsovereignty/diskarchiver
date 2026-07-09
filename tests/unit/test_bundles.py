@@ -16,8 +16,8 @@ they are containers (containers.py). Config is injected; no file load, no OS.
 
 from __future__ import annotations
 
-from diskarchiver.disposition import treehash
-from diskarchiver.disposition.bundles import (
+from diskarchiver.selection import treehash
+from diskarchiver.selection.bundles import (
     BundleConfig,
     MemberAssociation,
     TreeInstanceRow,

@@ -21,7 +21,7 @@ from __future__ import annotations
 import pytest
 
 from diskarchiver import config
-from diskarchiver.disposition import sensitive, wordlists
+from diskarchiver.selection import sensitive, wordlists
 from diskarchiver.scan.walk import FLAG_SENSITIVE
 
 # The canonical BIP-0039 zero-entropy reference vector: eleven lowest-index words
@@ -465,7 +465,7 @@ def test_secret_material_never_leaks(cfg, tmp_path, caplog):
     seedfile = tmp_path / "seed.txt"
     seedfile.write_text(" ".join(seed_words) + "\n")
 
-    with caplog.at_level(logging.DEBUG, logger="diskarchiver.disposition.sensitive"):
+    with caplog.at_level(logging.DEBUG, logger="diskarchiver.selection.sensitive"):
         hit_pem = _detect(p, cfg, filename="leaky.pem")
         hit_seed = _detect(seedfile, cfg, filename="seed.txt")
 

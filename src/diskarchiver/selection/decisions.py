@@ -24,7 +24,7 @@ from __future__ import annotations
 import sqlite3
 
 from diskarchiver import events
-from diskarchiver.disposition import rules
+from diskarchiver.selection import rules
 
 
 def _components(path: str) -> list[str]:
