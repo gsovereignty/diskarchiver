@@ -44,18 +44,20 @@ install was deferred in 03-06, above). The real gate run is therefore DEFERRED.
 
 The user MUST, after completing the 5 runtime-install steps above:
 
-1. Assemble/label the 1k-object slice (a JSON list of `{"id","stage",
-   "gold_disposition"|"gold_category"}` records; ids = catalog object hex hashes /
-   `tree:<hex>`), sized to the real corpus.
-2. Run `uv run diskarchiver pilot --labelled <slice.json> --json` against the live
-   local model (config `[llm].provider` = `openai_compat` or `ollama`).
-3. Review the D3-10 bars — **ZERO unreviewed disposition false-skips** and **≈90%
-   correct placement bucket** — the calibrated D3-11 thresholds
-   (`disposition_skip_min_confidence`, `placement_min_confidence`), and the NFR-7
-   projection vs the 336 h ceiling.
-4. Write the calibrated thresholds into `[classify]` in `diskarchiver.toml`
-   (superseding the conservative pilot-tunable placeholder defaults) and re-run the
-   full Tier-2 pass with them.
+1. Run the real Tier-2 pass against the live local model (config `[llm].provider` =
+   `openai_compat` or `ollama`) so the catalog holds real LLM disposition/placement rows.
+2. Run `uv run diskarchiver pilot --json` against the live catalog — NO labelled input.
+   The gate is label-free: the deterministic Tier-1 rule is the pseudo-ground-truth for
+   selection rule-agreement, and placement quality is judged by taxonomy-fit.
+3. Review the five components — FR-C2 coverage ≥80%, taxonomy-fit (placements land in real
+   folders; top-level-only → needs_review), **ZERO LLM selection skips accepted below the
+   strict threshold**, selection rule-agreement on the decidable subset, and the NFR-7
+   projection vs the 336 h ceiling. Note the calibrated `selection_skip_min_confidence` (from
+   the selection rule-agreement curve); `placement_min_confidence` stays at its conservative
+   default (misplacements are cheap/recoverable, FR-P6 — placement is gated by taxonomy-fit).
+4. Write the calibrated `selection_skip_min_confidence` into `[classify]` in
+   `diskarchiver.toml` (superseding the conservative pilot-tunable placeholder default) and
+   re-run the full Tier-2 pass with it.
 5. Run `uv run diskarchiver pilot --feedback --json` to mine the corrections gathered
    during review into exemplars + candidate Tier-1 rule proposals; approve any
    candidate rules into `categories.toml` by hand (never auto-applied, §8.6.1).

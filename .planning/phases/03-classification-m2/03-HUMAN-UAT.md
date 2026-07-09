@@ -19,13 +19,17 @@ human with a real, **localhost-only** LLM runtime. Full step-by-step instruction
 
 ## Tests
 
-### 1. NFR-7 — validated compute ceiling (the M2 gate artifact)
-expected: Live 1k-object pilot against a real localhost endpoint produces acceptable
-review bars (ZERO unreviewed disposition false-skips, ≈90% correct placement bucket) and
-a measured `tokens_per_sec` that validates the full-corpus ≤~2-week (336 h) projection.
+### 1. NFR-7 — validated compute ceiling (the label-free M2 gate artifact)
+expected: The label-free M2 gate passes on the live catalog after a real Tier-2 run —
+FR-C2 coverage ≥80%, taxonomy-fit clean (placements land in real folders, the label-free
+placement-quality signal), ZERO LLM selection skips accepted below the strict threshold,
+LLM SELECTION verdicts agree with the deterministic Tier-1 rule on the decidable subset,
+and the NFR-7 projection from a measured `tokens_per_sec` is within the ≤~2-week (336 h)
+ceiling — NO hand-labelled slice.
 how: complete the 5 runtime-install steps in `deferred-items.md` (§03-06), then
-`uv run diskarchiver pilot --labelled <slice.json> --json`; write calibrated D3-11
-thresholds into `[classify]` in `diskarchiver.toml`.
+`uv run diskarchiver pilot --json` against the live catalog; write the calibrated
+`selection_skip_min_confidence` (from the selection rule-agreement curve) into `[classify]`
+in `diskarchiver.toml` (`placement_min_confidence` stays at its conservative default).
 
 ### 2. NFR-11 — two-adapter parity (live proof)
 expected: The SAME batch through the OpenAI-compatible (MLX) and native Ollama adapters
