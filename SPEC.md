@@ -184,6 +184,10 @@ Components:
   copying at all, FR-C9) and *placement* (taxonomy category + destination path for kept
   objects); both stages use the same two-tier machinery. Content excerpts are available to
   the placement stage only — selection runs pre-ingest from metadata (DD-2).
+  The product requires **no human labelling** anywhere; the only human step is reviewing the
+  flagged `needs_review` queue (G5). The M2 classification gate is judged **label-free** — the
+  deterministic Tier-1 rule is the pseudo-ground-truth for selection rule-agreement, and
+  placement quality is judged by taxonomy-fit — never against a hand-labelled gold set.
 - **DD-7 — Plans are data.** Classification and file-placement decisions are rows with
   status (`proposed → approved/modified/rejected`), never direct side effects. `apply` only
   executes approved rows and is idempotent/resumable. The INGEST watcher (C8) uses the same
@@ -427,6 +431,9 @@ traceability matrix (§16), gotchas (§17), and open questions (§18).
   (FR-Q4), size, MIME, EXIF summary, container membership — plus, at placement stage,
   bounded content excerpts read from the CAS (first N KB of text; thumbnails if FR-S10).
   Selection-stage Tier-2 uses metadata signals only — content is not yet staged (DD-2).
+  Validated on a live localhost run against the deterministic Tier-1 rule as
+  pseudo-ground-truth (label-free, selection-only rule-agreement on the decidable subset);
+  placement quality is judged by taxonomy-fit, not rule-agreement — no hand-labelled slice.
 - **FR-C4 [M]** LLM outputs are structured, per stage — selection:
   `{selection: keep|skip, skip_reason, confidence, rationale, needs_review}`; placement:
   `{category, dest_path_suggestion, confidence, rationale, needs_review}`. Below a
@@ -689,8 +696,8 @@ that moves a file is an atomic rename.
   FS-specific features (DD-3). The tool can die; the archive must not care (G3).
 - **NFR-7 [S] Tier-2 compute ceiling.** Full-corpus Tier-2 classification (A4 scale, after
   dedup and Tier-1) completes within ~2 weeks of wall-clock on the primary workstation with
-  the configured local model (validate via OR-6; enforced by FR-C8 caps). No cloud
-  spend exists (DD-12).
+  the configured local model (validated by the label-free M2 gate — the NFR-7 projection from
+  measured tokens/s, see OR-6; enforced by FR-C8 caps). No cloud spend exists (DD-12).
 - **NFR-8 [S] Single-binary ergonomics.** One installable CLI (`uv tool install`); config in
   one TOML file. The only long-running process is the optional INGEST watcher (`watch`,
   FR-W6), supervised by the platform's native service manager, not by the tool.
@@ -1257,7 +1264,7 @@ depends on them.
 |---|---|---|
 | **M0 — Walking skeleton** | schema, platform adapter (macOS), `register`, `attach` w/ SMART check (FR-D5), `scan` (hash+catalog only), `status` | scan 2 real drives concurrently; kill -9 resume test passes |
 | **M1 — Selection + ingest + dedup** | selection Tier-1 rules (FR-C9), sensitive detection (FR-S11), Time Machine detection (FR-S12), skip-manifest approval (§8.6.1), CAS, `ingest` incl. fused pass (§11.2), `preflight-dest` (FR-I7/I8), `dupes`, novelty reports | 10 drives scanned+classified+staged, ≥3 concurrently; dup-factor report; preflight passes on the user's runtime mount |
-| **M2 — Classification** | placement Tier-1 rules, taxonomy sanity-check vs real data, Tier-2 pilot (selection + placement) on 1k objects against the local endpoint (OR-6 throughput/quality data) | ≥80% Tier-1 coverage; pilot review acceptable; NFR-7 projection validated |
+| **M2 — Classification** | placement Tier-1 rules, taxonomy sanity-check vs real data, Tier-2 selection + placement on the live local endpoint (OR-6 throughput/quality data) | label-free gate over the live catalog: ≥80% Tier-1 coverage (FR-C2); placements fit the real taxonomy (taxonomy-fit, D3-12 — the label-free placement-quality signal); ZERO LLM selection skips accepted below the strict confidence threshold (structural, G1); LLM verdicts agree with the deterministic Tier-1 rule on the decidable SELECTION subset (rule-agreement, label-free accuracy proxy — disposition stage only); NFR-7 projection validated. No hand-labelled gold set |
 | **M3 — Archive** | `plan/review/apply` (rename materialization, FR-P3), metadata restoration (FR-P7), `verify-archive` | first category fully materialized + verified; timestamps verified on destination |
 | **M4 — Photos** | companion pairing validated; *optional:* Immich deploy as external library (FR-F3) | photos organized+browsable in the tree; near-dup review tested if Immich opted in (OR-1) |
 | **M5 — Retirement** | `verify-drive`, `retire`, runbooks | first drive retired with certificate; M1–M5 metrics reviewed |
@@ -1311,7 +1318,7 @@ linked risks/questions. Verification legend: **UT** unit test, **IT** integratio
 | FR-Q5 | C | 8.4 | C1 | UT | — |
 | FR-C1 | M | 8.5, 12.1 | C4 | MR: taxonomy sign-off | — |
 | FR-C2 | M | 8.5 | C4 | UT rules + QY coverage ≥80% | G-11 |
-| FR-C3 | M | 8.5 | C4 | IT: pilot batch (M2) against local endpoint | G-21, OR-6 |
+| FR-C3 | M | 8.5 | C4 | IT: label-free M2 gate (selection rule-agreement on the decidable subset + FR-C2 coverage + taxonomy-fit + structural zero-unreviewed-skip + NFR-7 projection) on a live local endpoint | G-21, OR-6 |
 | FR-C4 | M | 8.5 | C4 | UT schema-validated outputs | — |
 | FR-C5 | M | 8.5, 10 | C4 | AU input_digest coverage | — |
 | FR-C6 | S | 8.5 | C4 | IT pilot w/ local vision model | OR-5, OR-6 |
@@ -1353,7 +1360,7 @@ linked risks/questions. Verification legend: **UT** unit test, **IT** integratio
 | NFR-4 | M | 9 | C1 | BM synthetic 10M-row catalog | — |
 | NFR-5 | M | 9 | C1 | CH + restore drill | — |
 | NFR-6 | M | 9 | C5 | MR: browse archive w/o tool on a second OS | — |
-| NFR-7 | S | 9 | C4 | OR-6 pilot data | G-21 |
+| NFR-7 | S | 9 | C4 | label-free M2 gate: NFR-7 projection from measured tokens/s (alongside coverage + taxonomy-fit + structural skip-check + selection rule-agreement on the decidable subset) | G-21 |
 | NFR-8 | S | 9 | all | IT install-from-scratch | — |
 | NFR-9 | C | 9 | C2 | IT overnight multi-drive scan | G-3 |
 | NFR-10 | M | 9, 7.1 (DD-9), 12.2, 14 | C3/C5/C6 | IT matrix on ≥3 destination FS types; MR portability review | G-16, G-17 |
@@ -1512,7 +1519,8 @@ fixtures, or the actual hardware can close.
   hash must stay advisory-only (low standalone precision across the literature); a cheap
   `imagehash` pHash/dHash column over FR-S10 thumbnails (~8–16 bytes/asset) is the favoured
   complement if one is needed. *Still open (M4, real data):* per-class prevalence and
-  Immich's per-class recall vs a hand-labelled ground-truth set at ≥50k assets — build the
+  Immich's per-class near-dup recall measured by agreement against EXIF/derivative signals
+  (re-encodes of a known original) at ≥50k assets — no hand-labelling — build the
   catalog pHash pass only if re-encode recall <0.7 *and* that class implies >~2% redundant
   `memories/` bytes.
 - **OR-2 — Video near-dupes/re-encodes:** same footage at different bitrates/containers is
@@ -1570,7 +1578,11 @@ fixtures, or the actual hardware can close.
   with the OR-6-chosen model, converted to review-queue items avoided.
 - **OR-6 — Local model selection & throughput validation** (FR-C3, NFR-7, NFR-11):
   benchmark classification quality vs tokens/s across candidate local models (text and
-  vision tiers) on a 1k-object pilot with human-labelled ground truth; validates the NFR-7
+  vision tiers) via a live-corpus, label-free gate using the deterministic Tier-1 rule verdict
+  as pseudo-ground-truth (selection rule-agreement on the decidable subset) plus taxonomy-fit
+  for placement — no hand-labelled set. `selection_skip_min_confidence` is calibrated from the
+  selection rule-agreement reliability curve; `placement_min_confidence` stays at the
+  conservative default (misplacements are cheap and recoverable, FR-P6). Validates the NFR-7
   wall-clock ceiling and picks the model mix per task (e.g. small fast model for text
   triage, vision-capable model for FR-C6). Gate for M2 completion.
   *Researched:* the shape is settled and sobering — single-stream 7B Q4 generation on
@@ -1581,8 +1593,9 @@ fixtures, or the actual hardware can close.
   ceiling is breached ~3–13× on single-stream text alone — meeting it requires stacking
   levers: Tier-1 coverage well above 80%, a 3B text model, shared-prefix/KV caching,
   modest bounded concurrency, and vision restricted to a small subset. *Still open (this
-  IS the M2 gate):* measured tok/s under the real batched pattern, per-stage accuracy on
-  the 1k labelled pilot, confidence calibration (feeds Q-2), malformed/retry rates per
+  IS the M2 gate):* measured tok/s under the real batched pattern, per-stage accuracy from
+  the label-free live-corpus gate (selection rule-agreement vs the Tier-1 rule + taxonomy-fit
+  for placement), confidence calibration (feeds Q-2), malformed/retry rates per
   provider, and vision s/image on the actual workstation — the gate passes only if a
   chosen mix holds both review-acceptable accuracy and the NFR-7 projection; otherwise
   the trade (relax NFR-7, raise Tier-1 coverage, or accept a larger queue) is documented,
