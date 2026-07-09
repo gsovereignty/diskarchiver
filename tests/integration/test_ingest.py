@@ -1,7 +1,7 @@
 """Integration tests for the ``ingest`` verb (Plan 02-13, FR-I1/I2/I5/D2-13/D2-21).
 
-End-to-end proof of the separate disposition-gated CAS staging pass:
-  * ``ingest <slug>`` stages exactly the disposition-keep, pending objects sighted on
+End-to-end proof of the separate selection-gated CAS staging pass:
+  * ``ingest <slug>`` stages exactly the selection-keep, pending objects sighted on
     the drive via the 02-09 write-path (``cas.store.stage_object``); skip objects are
     never staged (FR-I2);
   * the reported staged-keep tally equals a direct COUNT over committed
@@ -87,7 +87,7 @@ def _seed_object(
     relpath: str,
     content: bytes,
     *,
-    disposition: str,  # 'keep' | 'skip:<reason>' | '' (no classification)
+    selection: str,  # 'keep' | 'skip:<reason>' | '' (no classification)
     state: str = "pending",
     on_disk: bytes | None = None,
     stage_now: bool = False,
@@ -115,12 +115,12 @@ def _seed_object(
     )
     if state != "pending":
         conn.execute("UPDATE objects SET state=?, staged_at=? WHERE hash=?", (state, _NOW, h))
-    if disposition:
+    if selection:
         conn.execute(
             "INSERT INTO classifications "
             "(hash, stage, tier, source, category, status, created_at) "
             "VALUES (?, 'disposition', 'rule', ?, ?, 'proposed', ?)",
-            (h, "rule:seed", disposition, _NOW),
+            (h, "rule:seed", selection, _NOW),
         )
     if stage_now:
         assert staging_root is not None
@@ -167,11 +167,11 @@ def test_ingest_stages_exact_keep_set(tmp_path):
     try:
         drive, scan = _seed_drive(conn, "d0", src)
         keep_a = _seed_object(conn, drive, scan, src, "docs/a.txt", b"keep A\n" * 9,
-                              disposition="keep")
+                              selection="keep")
         keep_b = _seed_object(conn, drive, scan, src, "docs/b.txt", b"keep B\n" * 9,
-                              disposition="keep")
+                              selection="keep")
         skip_c = _seed_object(conn, drive, scan, src, "cache/j.tmp", b"junk C\n" * 9,
-                              disposition="skip:cache")
+                              selection="skip:cache")
     finally:
         conn.close()
     _seed_preflight_pass(catalog, os.fspath(dest))
@@ -199,11 +199,11 @@ def test_advance_gate_requires_zero_pending_keeps(tmp_path):
     try:
         drive, scan = _seed_drive(conn, "d0", src)
         good = _seed_object(conn, drive, scan, src, "docs/good.txt", b"good\n" * 9,
-                            disposition="keep")
+                            selection="keep")
         # Recorded hash is of "correct" bytes, but the on-disk source holds different
         # bytes → stage_object re-hash mismatch → IntegrityError → stays pending.
         bad = _seed_object(conn, drive, scan, src, "docs/bad.txt", b"correct payload\n" * 9,
-                           disposition="keep", on_disk=b"CORRUPTED payload\n" * 9)
+                           selection="keep", on_disk=b"CORRUPTED payload\n" * 9)
     finally:
         conn.close()
     _seed_preflight_pass(catalog, os.fspath(dest))
@@ -232,11 +232,11 @@ def test_tally_from_committed_state(tmp_path):
         drive, scan = _seed_drive(conn, "d0", src)
         keep_hashes = [
             _seed_object(conn, drive, scan, src, f"docs/k{i}.txt", f"keep {i}\n".encode() * 9,
-                         disposition="keep")
+                         selection="keep")
             for i in range(4)
         ]
         _seed_object(conn, drive, scan, src, "cache/x.tmp", b"skip x\n" * 9,
-                     disposition="skip:cache")
+                     selection="skip:cache")
     finally:
         conn.close()
     _seed_preflight_pass(catalog, os.fspath(dest))
@@ -274,7 +274,7 @@ def test_snapshot_fires_on_drive_ingested(tmp_path):
     conn = _open(catalog)
     try:
         drive, scan = _seed_drive(conn, "d0", src)
-        _seed_object(conn, drive, scan, src, "docs/a.txt", b"keep A\n" * 9, disposition="keep")
+        _seed_object(conn, drive, scan, src, "docs/a.txt", b"keep A\n" * 9, selection="keep")
     finally:
         conn.close()
     _seed_preflight_pass(catalog, os.fspath(dest))
@@ -314,7 +314,7 @@ def test_snapshot_fires_on_drive_ingested(tmp_path):
     try:
         d2, s2 = _seed_drive(conn2, "d2", src2)
         _seed_object(conn2, d2, s2, src2, "docs/bad.txt", b"correct\n" * 9,
-                     disposition="keep", on_disk=b"WRONG\n" * 9)  # forces classified
+                     selection="keep", on_disk=b"WRONG\n" * 9)  # forces classified
     finally:
         conn2.close()
     _seed_preflight_pass(catalog2, os.fspath(dest2))
@@ -336,11 +336,11 @@ def test_teed_then_skipped_cleaned_and_not_counted(tmp_path):
     try:
         drive, scan = _seed_drive(conn, "d0", src)
         keep = _seed_object(conn, drive, scan, src, "docs/keep.txt", b"keep\n" * 9,
-                            disposition="keep")
-        # A broad-teed object (state='staged', bytes in CAS) whose disposition is skip.
+                            selection="keep")
+        # A broad-teed object (state='staged', bytes in CAS) whose selection is skip.
         teed = _seed_object(
             conn, drive, scan, src, "cache/teed.tmp", b"teed then skipped\n" * 9,
-            disposition="skip:cache", stage_now=True, staging_root=staging_root,
+            selection="skip:cache", stage_now=True, staging_root=staging_root,
         )
     finally:
         conn.close()
@@ -377,10 +377,10 @@ def test_never_stage_known(tmp_path):
         drive, scan = _seed_drive(conn, "d0", src)
         already = _seed_object(
             conn, drive, scan, src, "docs/already.txt", b"already\n" * 9,
-            disposition="keep", stage_now=True, staging_root=staging_root,
+            selection="keep", stage_now=True, staging_root=staging_root,
         )
         fresh = _seed_object(conn, drive, scan, src, "docs/fresh.txt", b"fresh\n" * 9,
-                             disposition="keep")
+                             selection="keep")
     finally:
         conn.close()
     _seed_preflight_pass(catalog, os.fspath(dest))
@@ -408,7 +408,7 @@ def test_pending_completes_deferred_on_reattach(tmp_path):
     try:
         drive, scan = _seed_drive(conn, "d0", src)
         keep = _seed_object(conn, drive, scan, src, "docs/a.txt", b"keep A\n" * 9,
-                            disposition="keep")
+                            selection="keep")
     finally:
         conn.close()
 
@@ -438,7 +438,7 @@ def test_pending_destination_absent_degrades_gracefully(tmp_path):
     try:
         drive, scan = _seed_drive(conn, "d0", tmp_path / "src")
         _seed_object(conn, drive, scan, tmp_path / "src", "docs/a.txt", b"k\n" * 9,
-                     disposition="keep")
+                     selection="keep")
     finally:
         conn.close()
 
@@ -469,7 +469,7 @@ def test_skip_never_staged(tmp_path):
         drive, scan = _seed_drive(conn, "d0", src)
         for i in range(3):
             _seed_object(conn, drive, scan, src, f"cache/j{i}.tmp", f"junk {i}\n".encode() * 9,
-                         disposition="skip:cache")
+                         selection="skip:cache")
     finally:
         conn.close()
     _seed_preflight_pass(catalog, os.fspath(dest))
@@ -493,7 +493,7 @@ def test_preflight_not_passed_refuses(tmp_path):
     conn = _open(catalog)
     try:
         drive, scan = _seed_drive(conn, "d0", src)
-        _seed_object(conn, drive, scan, src, "docs/a.txt", b"keep\n" * 9, disposition="keep")
+        _seed_object(conn, drive, scan, src, "docs/a.txt", b"keep\n" * 9, selection="keep")
     finally:
         conn.close()
     # Destination exists but NO preflight verdict → FR-I7 hard refuse.

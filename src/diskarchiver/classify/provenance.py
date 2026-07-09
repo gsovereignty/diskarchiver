@@ -9,7 +9,7 @@ builds — exactly as ``reports.py`` computes basenames outside the database.
 
 The ranked directory names an object was ever sighted under are a primary Tier-2
 classification input signal (they feed the fenced untrusted-input block of the
-placement/disposition prompt) and are also what the Pitfall-7 path-signal
+placement/selection prompt) and are also what the Pitfall-7 path-signal
 document rules consume. Everything here is catalog-only: no write connection, no
 filesystem or source read (DD-2 / FR-P5 — asserted in the tests by running over a
 read-only connection, on which any write would raise).

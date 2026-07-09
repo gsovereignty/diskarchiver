@@ -1,7 +1,7 @@
 """Shared Phase-2 (M1) integration-test corpora + destination fixtures.
 
 This package holds the deterministic synthetic corpora every later
-disposition / CAS / dedup / ingest plan and the two scale benchmarks consume,
+selection / CAS / dedup / ingest plan and the two scale benchmarks consume,
 so results are comparable across plans against one canonical corpus:
 
 * :mod:`multi_drive` — a real on-disk multi-drive source tree with content

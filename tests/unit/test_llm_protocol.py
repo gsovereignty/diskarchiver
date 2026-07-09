@@ -125,7 +125,7 @@ def test_mock_malformed_injection_marks_only_targeted_ids():
     results = {r["id"]: r for r in provider.classify_batch(items, "disp-v1+x")}
 
     assert results["good"]["verdict"]["disposition"] == "keep"
-    # the malformed verdict is NOT a valid disposition object (missing decision).
+    # the malformed verdict is NOT a valid selection object (missing decision).
     assert "disposition" not in results["bad"]["verdict"]
     # even a malformed result preserves the input_digest (retry reuses it).
     assert results["bad"]["input_digest"] == "d2"

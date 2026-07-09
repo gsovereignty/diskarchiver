@@ -1,6 +1,6 @@
 """The SINGLE FR-C4 output-schema source (RESEARCH Pattern 2 / D3-05).
 
-The disposition and placement output shapes are defined here ONCE, as flat,
+The selection and placement output shapes are defined here ONCE, as flat,
 closed-enum field lists with ``rationale`` first (a free-text scratchpad, Q-16)
 and ``confidence`` / ``needs_review`` last. Both a GBNF grammar
 (:func:`to_gbnf`) and a JSON-schema (:func:`to_json_schema`) are *generated* from
@@ -8,7 +8,7 @@ that one source — neither is hand-written, so the two constrained-decoding
 artifacts can never drift from the schema or from each other.
 
 The closed vocabularies are IMPORTED from the modules that already own them —
-``disposition.rules.SKIP_REASONS`` and ``classify.placement_rules.NINE_BUCKETS``
+``selection.rules.SKIP_REASONS`` and ``classify.placement_rules.NINE_BUCKETS``
 — so there is exactly one vocabulary source (editing a bucket set changes the
 generated artifacts). Only structural/enum fields are constrained; ``rationale``
 and ``dest_path_suggestion`` stay free strings (Pitfall 3: over-tight grammars
@@ -43,15 +43,19 @@ class Field:
 # Schema = an ordered tuple of Field (order is rendered into the prompt + grammar).
 Schema = tuple[Field, ...]
 
-#: disposition skip_reason enum = the FR-C9 vocabulary (sorted) + null (keep-default
+#: selection skip_reason enum = the FR-C9 vocabulary (sorted) + null (keep-default
 #: emits null). Sorted for a deterministic grammar; None appended last.
 _SKIP_REASON_ENUM: tuple = (*sorted(SKIP_REASONS), None)
 
 #: placement category enum = the frozen nine buckets (sorted for determinism).
 _CATEGORY_ENUM: tuple = tuple(sorted(NINE_BUCKETS))
 
-#: FR-C4 disposition schema (RESEARCH Pattern 2). rationale first; decision last.
-DISPOSITION_SCHEMA: Schema = (
+#: FR-C4 selection schema (RESEARCH Pattern 2). rationale first; decision last.
+#: SANCTIONED LITERAL (quick-260709-k2o): the field NAME below stays the byte
+#: string "disposition" — it is rendered into the prompt schema block (feeds
+#: prompt_version) and read by tree_verdict / the mock adapter; renaming it would
+#: supersede live rows (FR-C5).
+SELECTION_SCHEMA: Schema = (
     Field("rationale", "string", free=True),
     Field("disposition", "enum", enum=("keep", "skip")),
     Field("skip_reason", "enum", enum=_SKIP_REASON_ENUM),
@@ -69,11 +73,15 @@ PLACEMENT_SCHEMA: Schema = (
 )
 
 #: Stage → schema lookup (the only place a stage maps to its output shape).
-_SCHEMA_BY_STAGE = {"disposition": DISPOSITION_SCHEMA, "placement": PLACEMENT_SCHEMA}
+_SCHEMA_BY_STAGE = {"disposition": SELECTION_SCHEMA, "placement": PLACEMENT_SCHEMA}
 
 
 def schema_for(stage: str) -> Schema:
-    """Return the FR-C4 schema for ``stage`` (``disposition`` | ``placement``)."""
+    """Return the FR-C4 schema for ``stage`` (``"disposition"`` | ``"placement"``).
+
+    NOTE: the accepted ``stage`` token stays ``"disposition"`` (the renamed concept
+    is "selection"; the stored/on-wire token migration is deferred, k2o).
+    """
     try:
         return _SCHEMA_BY_STAGE[stage]
     except KeyError:

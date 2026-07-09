@@ -11,15 +11,15 @@ from __future__ import annotations
 import pytest
 
 from diskarchiver.classify.placement_rules import NINE_BUCKETS
-from diskarchiver.selection.rules import SKIP_REASONS
 from diskarchiver.llm import schema as sch
 from diskarchiver.llm.validate import SchemaError, validate
+from diskarchiver.selection.rules import SKIP_REASONS
 
 # ── schema source + generators ───────────────────────────────────────────────
 
 
 def test_schema_rationale_is_first_and_decision_last():
-    disp = [f.name for f in sch.DISPOSITION_SCHEMA]
+    disp = [f.name for f in sch.SELECTION_SCHEMA]
     place = [f.name for f in sch.PLACEMENT_SCHEMA]
     assert disp[0] == "rationale"
     assert disp[-2:] == ["confidence", "needs_review"]
@@ -28,8 +28,8 @@ def test_schema_rationale_is_first_and_decision_last():
 
 
 def test_schema_vocab_is_single_source_not_a_copy():
-    # disposition skip_reason enum is exactly SKIP_REASONS (+ null); no hand copy.
-    field = {f.name: f for f in sch.DISPOSITION_SCHEMA}["skip_reason"]
+    # selection skip_reason enum is exactly SKIP_REASONS (+ null); no hand copy.
+    field = {f.name: f for f in sch.SELECTION_SCHEMA}["skip_reason"]
     assert set(v for v in field.enum if v is not None) == set(SKIP_REASONS)
     assert None in field.enum
     # placement category enum is exactly the frozen nine buckets.
@@ -62,7 +62,7 @@ def test_schema_gbnf_contains_every_bucket_and_tracks_the_set():
 
 
 def test_schema_gbnf_leaves_rationale_free_text():
-    gbnf = sch.to_gbnf(sch.DISPOSITION_SCHEMA)
+    gbnf = sch.to_gbnf(sch.SELECTION_SCHEMA)
     # rationale maps to the generic json string rule, not an enum alternation.
     assert "rationale" in gbnf
     assert '\\"keep\\"' in gbnf and '\\"skip\\"' in gbnf  # the enum IS constrained
@@ -71,7 +71,7 @@ def test_schema_gbnf_leaves_rationale_free_text():
 # ── zero-dep validator ───────────────────────────────────────────────────────
 
 
-def _valid_disposition():
+def _valid_selection():
     return {
         "rationale": "looks like OS scaffolding",
         "disposition": "skip",
@@ -92,12 +92,12 @@ def _valid_placement():
 
 
 def test_validate_accepts_well_formed_objects():
-    assert validate(_valid_disposition(), sch.DISPOSITION_SCHEMA)
+    assert validate(_valid_selection(), sch.SELECTION_SCHEMA)
     assert validate(_valid_placement(), sch.PLACEMENT_SCHEMA)
     # skip_reason may be null (the enum includes None).
-    keep = _valid_disposition()
+    keep = _valid_selection()
     keep.update(disposition="keep", skip_reason=None)
-    assert validate(keep, sch.DISPOSITION_SCHEMA)
+    assert validate(keep, sch.SELECTION_SCHEMA)
 
 
 def test_validate_rejects_out_of_enum_category():
@@ -108,10 +108,10 @@ def test_validate_rejects_out_of_enum_category():
 
 
 def test_validate_rejects_out_of_enum_skip_reason():
-    bad = _valid_disposition()
+    bad = _valid_selection()
     bad["skip_reason"] = "because"
     with pytest.raises(SchemaError):
-        validate(bad, sch.DISPOSITION_SCHEMA)
+        validate(bad, sch.SELECTION_SCHEMA)
 
 
 def test_validate_rejects_missing_required_field():
@@ -123,10 +123,10 @@ def test_validate_rejects_missing_required_field():
 
 def test_validate_rejects_confidence_out_of_range():
     for value in (1.5, -0.1):
-        bad = _valid_disposition()
+        bad = _valid_selection()
         bad["confidence"] = value
         with pytest.raises(SchemaError):
-            validate(bad, sch.DISPOSITION_SCHEMA)
+            validate(bad, sch.SELECTION_SCHEMA)
 
 
 def test_validate_rejects_extra_key():
@@ -138,10 +138,10 @@ def test_validate_rejects_extra_key():
 
 def test_validate_rejects_bool_as_confidence_number():
     # bool is an int subclass — the validator must not accept True as a number.
-    bad = _valid_disposition()
+    bad = _valid_selection()
     bad["confidence"] = True
     with pytest.raises(SchemaError):
-        validate(bad, sch.DISPOSITION_SCHEMA)
+        validate(bad, sch.SELECTION_SCHEMA)
 
 
 # ── parse→repair→single→review retry ladder (Task 3) ─────────────────────────

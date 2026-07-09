@@ -1,6 +1,6 @@
 """``approve`` verb — Gate-1 skip-manifest approval (§8.6.1, D2-18, FR-C9/FR-R4).
 
-Turns machine-proposed Tier-1 skips into ``approved`` disposition rows — the only
+Turns machine-proposed Tier-1 skips into ``approved`` selection rows — the only
 rows ``v_unaccounted`` cites when a drive is retired (FR-V3). Each decision is a
 directory-granularity verdict recorded in ``dir_decisions`` (cascading to the
 subtree, most-specific-path child-override) PLUS an FR-R4 event, committed
@@ -119,7 +119,7 @@ def _decision(
 ) -> tuple[int, int]:
     """Record one verdict + materialize + emit its FR-R4 event, atomically."""
     verdict = "defer" if defer else "approve-skip"
-    kind = "disposition-defer" if defer else "disposition-approve"
+    kind = "selection-defer" if defer else "selection-approve"
     decisions.record_decision(conn, drive_id, dir_, verdict, reason, "manual", group)
     objs, byts = decisions.materialize_skips(conn, drive_id)
     events.emit(

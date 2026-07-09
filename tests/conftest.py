@@ -129,7 +129,7 @@ def tmp_catalog(tmp_path: Path):
 
 # ── Phase 2 (M1) integration-test fixtures ────────────────────────────────────
 # Additive to the M0 fixtures above; they wire the shared corpora + destination
-# harness every disposition/CAS/dedup/ingest plan consumes. All writes stay
+# harness every selection/CAS/dedup/ingest plan consumes. All writes stay
 # strictly under pytest tmp directories (threat register T-02.3-01).
 
 
@@ -202,7 +202,7 @@ def m1_catalog(tmp_path: Path):
     """Yield a freshly built, deterministic synthetic M1 catalog (Phase 3 / M2).
 
     Wraps ``fixtures.catalog_m1.build_m1_catalog`` — a fully-migrated catalog
-    populated with the M1-shape corpus (objects/files/tree_instances/disposition
+    populated with the M1-shape corpus (objects/files/tree_instances/selection
     classifications) including the two D3-04 force-override populations (a
     ``sensitive`` object and a ``backup:time-machine`` tree with a member). The
     factory is imported lazily (mirrors ``tmp_catalog``/``multi_drive_catalog``)

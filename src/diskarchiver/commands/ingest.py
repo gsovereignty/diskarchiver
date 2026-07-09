@@ -1,11 +1,11 @@
-"""``ingest`` verb — the separate disposition-gated CAS staging pass (DD-2, §8.3).
+"""``ingest`` verb — the separate selection-gated CAS staging pass (DD-2, §8.3).
 
 ``ingest <slug>`` copies the approved keep set into the content-addressed store on
 the destination with write-path verification (fsync + re-hash-from-destination via
 02-09 :func:`cas.store.stage_object`), runs the interactive Gate-1 skip-manifest
 approval (02-10), reconciles teed-then-skipped objects (02-09
 :func:`cas.cleanup.auto_clean_teed_then_skipped`), and advances ``drives.status``
-``classified``→``ingested`` — but ONLY when zero disposition-keep objects on the
+``classified``→``ingested`` — but ONLY when zero selection-keep objects on the
 drive remain ``pending`` (FR-I2/FR-D4). The moment a drive reaches ``ingested`` it
 fires the 02-11 crash-safe catalog snapshot (``trigger="drive-ingested"``, D2-21).
 
@@ -47,7 +47,7 @@ from .preflight_dest import latest_preflight_verdict
 #
 # The keep-dominance SKIP-disposed set is the single source of truth shared with
 # the 02-09 teed-then-skipped auto-clean + staged-keep tally: an object resolves to
-# skip ONLY when it has an explicit skip disposition, no keep disposition, and is
+# skip ONLY when it has an explicit skip selection, no keep selection, and is
 # neither sensitive nor a Time Machine member (the D2-04 rescues). We reference the
 # exact same SQL so the ingest keep-set, the advance gate, and the cleanup tally can
 # never drift apart (a divergence would retire a drive on a false proof — G1).
@@ -91,7 +91,7 @@ _PENDING_KEEP_COUNT_SQL = (
 # Flip pending→staged strictly AFTER a verified publish (partial never staged).
 _MARK_STAGED_SQL = "UPDATE objects SET state='staged', staged_at=? WHERE hash=? AND state='pending'"
 
-# Objects sighted on the drive that lack ANY resolved disposition (precheck, FR-I1).
+# Objects sighted on the drive that lack ANY resolved selection (precheck, FR-I1).
 _UNDISPOSED_COUNT_SQL = (
     "SELECT COUNT(*) FROM ("
     " SELECT DISTINCT f.hash FROM files f "
@@ -141,12 +141,12 @@ def _resolve_destination(cfg, conn) -> tuple[str, str | None, str | None, str | 
     return "ready", staging_root, dest_abs, None
 
 
-def _require_disposition_resolved(conn, drive_id: int, slug: str) -> None:
-    """Refuse ingest until every sighted object has a resolved disposition (FR-I1)."""
+def _require_selection_resolved(conn, drive_id: int, slug: str) -> None:
+    """Refuse ingest until every sighted object has a resolved selection (FR-I1)."""
     (undisposed,) = conn.execute(_UNDISPOSED_COUNT_SQL, (drive_id,)).fetchone()
     if undisposed:
         raise click.ClickException(
-            f"drive '{slug}' has {undisposed} object(s) without a resolved disposition — "
+            f"drive '{slug}' has {undisposed} object(s) without a resolved selection — "
             f"run 'capture {slug}' (or scan + classify) before ingest (FR-I1)."
         )
 
@@ -320,7 +320,7 @@ def _ingest_drive(
     Shared by ``ingest <slug>`` and ``ingest --pending`` so both take the identical
     write-path, committed-truth tally, advance gate, and drive-ingested snapshot.
     """
-    _require_disposition_resolved(conn, drive_id, slug)
+    _require_selection_resolved(conn, drive_id, slug)
     lines = _gate1_approval(conn, drive_id, slug, interactive=interactive)
     # Teed-then-skipped reconciliation (D2-13): reclaim CAS bytes for objects broad-
     # teed by capture whose final verdict is skip, resetting them to pending so they

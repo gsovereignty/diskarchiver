@@ -11,7 +11,7 @@ cheap decisions on top of the M0 ``kind=='archive'`` MIME signal
     works on ZIP64 / encrypted archives; crucially **no member byte is extracted or
     decompressed**, so a zip-bomb cannot amplify the work (T-02-05-02). It returns
     ``None`` on a corrupt or unreadable archive rather than raising.
-  * :func:`is_container` decides the ``container=true`` disposition without touching
+  * :func:`is_container` decides the ``container=true`` selection without touching
     bytes: true for ``kind=='archive'``, for a ``flat_never_bundles`` suffix
     (bundle-ish single files such as ``.dmg``/``.ipa``/``.xip``), or for the OR-3
     whole-ingest families not always caught by MIME (``.mbox``/``.pst``/``.iso``).
@@ -50,7 +50,7 @@ def zip_members(path: str) -> list[str] | None:
 
 
 def is_container(kind: str | None, suffix: str, cfg: BundleConfig) -> bool:
-    """Return whether an entry should carry the ``container=true`` disposition.
+    """Return whether an entry should carry the ``container=true`` selection.
 
     True when the M0 ``kind`` is ``"archive"``, when ``suffix`` is a
     ``flat_never_bundles`` entry (a bundle-ish single file), or when ``suffix`` is an

@@ -18,7 +18,7 @@ idempotent (FR-C5). The ladder itself performs no I/O and never touches the CAS.
 
 A new ``prompt_version`` supersedes prior Tier-2 rows on re-run — the writer in
 03-05 applies :data:`SUPERSEDE_ON_PROMPT_CHANGE_SQL`, mirroring the
-``disposition.decisions`` supersede idiom (§8.6.1).
+``selection.decisions`` supersede idiom (§8.6.1).
 """
 
 from __future__ import annotations

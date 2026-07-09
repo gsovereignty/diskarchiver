@@ -72,6 +72,20 @@ _SUBSETS: dict[str, dict] = {
 }
 
 
+def _stored_stage_token(stage: str | None) -> str | None:
+    """Map a user-supplied ``--stage`` filter to the stored column token (D-k2o-1).
+
+    The stage-1 concept was renamed to "selection", but the persisted
+    ``classifications.stage`` token remains the byte string ``'disposition'`` (a
+    token migration is deferred). So the CLI accepts BOTH the new name
+    ``selection`` and the legacy ``'disposition'`` for back-compat and queries the
+    stored token either way. Other values (e.g. ``placement``) pass through.
+    """
+    if stage == "selection":
+        return "disposition"
+    return stage
+
+
 def _build_query(
     subset: str, stage: str | None, tier: str | None, status: str | None
 ) -> tuple[str, list[object]]:
@@ -81,7 +95,7 @@ def _build_query(
     is not valid for the chosen subset is a clean user error.
     """
     spec = _SUBSETS[subset]
-    requested = {"stage": stage, "tier": tier, "status": status}
+    requested = {"stage": _stored_stage_token(stage), "tier": tier, "status": status}
     clauses: list[str] = []
     params: list[object] = []
     for name, value in requested.items():

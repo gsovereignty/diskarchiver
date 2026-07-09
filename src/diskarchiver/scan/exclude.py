@@ -4,9 +4,9 @@ A ``--exclude PATTERN`` scan option (repeatable) plus a ``[scan] exclude = [...]
 config list let large/irrelevant subtrees be skipped from BYTE reading/hashing.
 Exclusion is NEVER a silent drop: an excluded regular file is still enumerated by
 the walk and gets a durable ``files`` row marked with an explicit, reason-tagged
-disposition (``hash`` stays NULL, ``excluded_reason`` is set). Retiring a drive
+selection (``hash`` stays NULL, ``excluded_reason`` is set). Retiring a drive
 requires machine-checkable proof that every file is hash-verified OR explicitly
-excluded — so exclusion is a first-class audited disposition.
+excluded — so exclusion is a first-class audited selection.
 
 Matching semantics (LOCKED) — patterns match the NFC, ``/``-separated,
 volume-relative ``entry.path`` produced by :mod:`diskarchiver.scan.walk`:

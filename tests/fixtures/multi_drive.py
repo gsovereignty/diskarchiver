@@ -1,6 +1,6 @@
 """Deterministic synthetic multi-drive corpus generator (Phase 2 / M1).
 
-This is the canonical corpus the disposition / dedup / CAS integration plans
+This is the canonical corpus the selection / dedup / CAS integration plans
 (02-04/05/14/15) consume. It produces, per drive, a *real on-disk source tree*
 under a pytest tmp root plus the matching catalog ``files`` and ``objects``
 rows, so a test can exercise both the filesystem-side classifier signals and
@@ -56,7 +56,7 @@ class GeneratedDrive:
     """One synthetic drive: its source tree on disk + classification hints.
 
     ``junk_paths`` / ``backup_tree_root`` / ``buried_user_dir`` are drive-root
-    -relative POSIX paths the disposition rules (02-04/05) assert against;
+    -relative POSIX paths the selection rules (02-04/05) assert against;
     ``object_hashes`` is every distinct content hash present on this drive.
     """
 

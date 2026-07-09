@@ -32,8 +32,8 @@ from ..catalog.writer import CatalogWriter
 from ..classify import coverage as coverage_mod
 from ..classify import placement_rules
 from ..classify import tier2 as tier2_mod
-from ..selection import rules as disposition_rules
 from ..feedback import miner as miner_mod
+from ..selection import rules as selection_rules
 from ..vision import classify as vision_mod
 from ..vision import thumbnails
 from . import open_catalog
@@ -107,15 +107,15 @@ def _run_tier1(config_path: str | None, slug: str) -> list[str]:
         conn.close()
 
 
-def _run_disposition(config_path: str | None, slug: str) -> list[str]:
-    """Compose rule dispositions for an already-scanned drive — NO source re-read.
+def _run_selection(config_path: str | None, slug: str) -> list[str]:
+    """Compose rule selections for an already-scanned drive — NO source re-read.
 
     Runs the same keep-dominance composition ``capture`` runs after its walk
-    (``disposition.rules.compose_object_dispositions``, capture.py:339): it reads
+    (``selection.rules.compose_object_selections``, capture.py:339): it reads
     committed ``files`` rows, backfills the ``objects`` layer, and writes one
     ``proposed`` ``stage='disposition' tier='rule'`` verdict per unique object. This
     gives a drive scanned with ``scan`` (walk+hash only) — or one whose ``capture``
-    health-halted before the disposition step — its per-object keep/skip verdicts
+    health-halted before the selection step — its per-object keep/skip verdicts
     with no re-hash of the source drive. Idempotent; the run is catalog-wide per
     unique object (like ``--tier1``), the slug validates/scopes the drive.
     """
@@ -127,13 +127,13 @@ def _run_disposition(config_path: str | None, slug: str) -> list[str]:
         writer = CatalogWriter(conn)
         writer.start()
         try:
-            classified = disposition_rules.compose_object_dispositions(
+            classified = selection_rules.compose_object_selections(
                 conn, writer, drive_id, junk_rules
             )
         finally:
             writer.close()
-        # Command-level audit event, atomic with the disposition commit (writer idle).
-        events.emit(conn, "classify-disposition", slug, {"objects_classified": classified})
+        # Command-level audit event, atomic with the selection commit (writer idle).
+        events.emit(conn, "classify-selection", slug, {"objects_classified": classified})
         conn.commit()
         return [
             f"Disposition on '{slug}': {classified} object(s) classified by "
@@ -146,7 +146,7 @@ def _run_disposition(config_path: str | None, slug: str) -> list[str]:
 def _run_tier2(
     config_path: str | None, slug: str, *, use_feedback: bool = False, limit: int | None = None
 ) -> list[str]:
-    """Run the full Tier-2 pass (disposition trees + placement remainder) for a drive.
+    """Run the full Tier-2 pass (selection trees + placement remainder) for a drive.
 
     Resolves the bound drive (the run is catalog-wide per unique object, like
     ``--tier1``; the slug validates/scopes), selects the config-driven provider
@@ -188,8 +188,8 @@ def _run_tier2(
         )
         bound = f" [placement bounded to {limit} representative object(s)]" if limit else ""
         return [
-            f"Tier-2 on '{slug}'{fb}{bound}: {result['trees']} ambiguous tree(s) dispositioned, "
-            f"{result['propagated']} member disposition(s) propagated, "
+            f"Tier-2 on '{slug}'{fb}{bound}: {result['trees']} ambiguous tree(s) selected, "
+            f"{result['propagated']} member selection(s) propagated, "
             f"{result['placed']} object(s) placed."
         ]
     finally:
@@ -334,7 +334,7 @@ def run(
     config_path: str | None,
     slug: str | None = None,
     *,
-    disposition: bool = False,
+    select: bool = False,
     tier1: bool = False,
     tier2: bool = False,
     vision: bool = False,
@@ -343,13 +343,13 @@ def run(
     limit: int | None = None,
     json_output: bool = False,
 ) -> list[str]:
-    """Dispatch the ``classify`` verb: disposition/Tier-1/Tier-2/vision run or coverage."""
-    if disposition:
+    """Dispatch the ``classify`` verb: selection/Tier-1/Tier-2/vision run or coverage."""
+    if select:
         if not slug:
             raise click.ClickException(
-                "classify --disposition needs a drive slug: 'classify <slug> --disposition'."
+                "classify --select needs a drive slug: 'classify <slug> --select'."
             )
-        return _run_disposition(config_path, slug)
+        return _run_selection(config_path, slug)
     if tier1:
         if not slug:
             raise click.ClickException(
@@ -373,7 +373,7 @@ def run(
     if coverage:
         return _run_coverage(config_path, json_output)
     raise click.ClickException(
-        "classify needs a mode: '<slug> --disposition' (compose rule keep/skip "
+        "classify needs a mode: '<slug> --select' (compose rule keep/skip "
         "verdicts), '<slug> --tier1' (run placement), '<slug> --tier2' (run the "
         "local LLM), '<slug> --vision' (coarse-route EXIF-less images), or "
         "'--coverage' (report)."

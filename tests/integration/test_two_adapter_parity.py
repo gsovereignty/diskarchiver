@@ -3,7 +3,7 @@
 The provider abstraction only earns its keep if runtime choice never changes the
 *result*: the SAME batch of items, classified through the OpenAI-compatible
 adapter and through the native Ollama adapter, must produce IDENTICAL catalog
-effects — same disposition / category / skip_reason / needs_review routing — with
+effects — same selection / category / skip_reason / needs_review routing — with
 only the free-text ``rationale`` (and the free ``dest_path_suggestion``) allowed
 to differ (Q-16). That is the concrete NFR-11 / NFR-12 portability guarantee.
 
@@ -53,7 +53,7 @@ def _reachable(base_url: str) -> bool:
 
 
 def _fixture_batch() -> list[dict]:
-    """A tiny mixed disposition+placement batch with stable ids + input digests."""
+    """A tiny mixed selection+placement batch with stable ids + input digests."""
     return [
         {
             "id": "obj-doc-1",

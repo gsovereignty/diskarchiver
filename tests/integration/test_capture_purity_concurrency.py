@@ -6,7 +6,7 @@ Two guards:
    zero objects under the destination ``staging/objects`` tree, zero ``objects`` /
    ``classifications`` rows, and the M0 files-row contract (hash/mime/kind/flags)
    intact. ``scan_drive`` is byte-for-byte unchanged (it is not in this plan's
-   ``files_modified``); this proves capture's CAS/disposition wiring never leaked
+   ``files_modified``); this proves capture's CAS/selection wiring never leaked
    into it.
 
 2. **concurrent capture** — ≥3 ``capture_drive`` pipelines over distinct drives
@@ -52,7 +52,7 @@ def _seed_drive(conn, slug: str) -> tuple[int, int]:
 # ── 1. scan purity (D2-11) ────────────────────────────────────────────────────
 
 
-def test_scan_writes_no_cas_objects_or_disposition_rows(tmp_path, tmp_catalog, fake_platform):
+def test_scan_writes_no_cas_objects_or_selection_rows(tmp_path, tmp_catalog, fake_platform):
     src = tmp_path / "src"
     (src / "docs").mkdir(parents=True)
     (src / "a.txt").write_bytes(b"alpha content\n")

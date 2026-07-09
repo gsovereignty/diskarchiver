@@ -1,8 +1,8 @@
-"""FR-C3 Tier-2 orchestration: disposition trees + placement remainder (03-05 Task 3).
+"""FR-C3 Tier-2 orchestration: selection trees + placement remainder (03-05 Task 3).
 
 :func:`run_tier2` runs BOTH Tier-2 stages the LLM owns, in order:
 
-  1. **disposition** — ``tree_verdict.classify_ambiguous_trees`` +
+  1. **selection** — ``tree_verdict.classify_ambiguous_trees`` +
      ``tree_verdict.propagate`` (metadata-only, DD-2): the M1-deferred ambiguous
      trees are judged and their verdicts propagate to member objects by
      keep-dominance (FR-C9/Q-20);
@@ -12,7 +12,7 @@
      counted by the token estimate; the retry ladder classifies each batch and a
      validated ``stage='placement' tier='llm'`` row is upserted.
 
-Keep-default & review routing: a disposition-skip below the strict threshold is
+Keep-default & review routing: a selection-skip below the strict threshold is
 kept + flagged (handled in ``tree_verdict``); a placement below the (looser)
 threshold, or with no second-level suggestion, is recorded at the top-level
 bucket only — the D3-13 needs-review signal — never a silently-invented folder.
@@ -176,7 +176,7 @@ def _run_placement(
 def run_tier2(
     conn: sqlite3.Connection, provider, cfg, *, exemplars=(), drive_id=None, limit=None
 ) -> dict:
-    """Run the full Tier-2 pass (disposition trees + placement remainder).
+    """Run the full Tier-2 pass (selection trees + placement remainder).
 
     Returns ``{"trees", "propagated", "placed"}`` counts. Thresholds and the
     excerpt size come from ``cfg.classify`` (pilot-tunable, D3-11/Q-8). Idempotent
@@ -185,7 +185,7 @@ def run_tier2(
 
     ``limit`` (when set) bounds the PLACEMENT stage to a representative
     kind-stratified sample of that many objects — for bounded dry-runs against a
-    live endpoint; the disposition-tree stage is unaffected. ``None`` runs the full
+    live endpoint; the selection-tree stage is unaffected. ``None`` runs the full
     remainder.
     """
     model = _model_name(cfg)
@@ -201,14 +201,19 @@ def run_tier2(
     place_source = tier2_source(model, place_pv)
 
     skip_threshold = float(classify_cfg.get(
-        "disposition_skip_min_confidence",
-        tree_verdict.DEFAULT_DISPOSITION_SKIP_MIN_CONFIDENCE,
+        "selection_skip_min_confidence",
+        # D-k2o-3 back-compat: read the pre-rename key if a hand-written live
+        # config still uses the pre-rename key (the concept is now "selection").
+        classify_cfg.get(
+            "disposition_skip_min_confidence",
+            tree_verdict.DEFAULT_SELECTION_SKIP_MIN_CONFIDENCE,
+        ),
     ))
     place_threshold = float(classify_cfg.get(
         "placement_min_confidence", DEFAULT_PLACEMENT_MIN_CONFIDENCE
     ))
 
-    # ── stage 1: disposition (metadata-only) ──
+    # ── stage 1: selection (metadata-only) ──
     tree_results = tree_verdict.classify_ambiguous_trees(
         conn, provider, model, disp_pv,
         exemplars=exemplars, skip_threshold=skip_threshold, capabilities=caps,

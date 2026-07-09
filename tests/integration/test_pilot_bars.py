@@ -1,13 +1,13 @@
 """The 1k-object pilot — the M2 gate artifact (03-07 Task 1).
 
 Exercises the pilot scoring against the D3-10 asymmetric bar (ZERO unreviewed
-disposition false-skips; ≈90% placement), the D3-11 threshold calibration from the
+selection false-skips; ≈90% placement), the D3-11 threshold calibration from the
 confidence reliability curve, and the NFR-7 projection from measured tokens/s —
 all deterministically against the MOCK provider (no live endpoint). The real
 1k-object run against a live local model is the end-of-phase human-check and is
 marked ``@pytest.mark.slow`` (it skips cleanly when no runtime is reachable).
 
-The disposition-scoring tests encode the T-3-04 mitigation directly: a disposition
+The selection-scoring tests encode the T-3-04 mitigation directly: a selection
 miss ROUTED TO REVIEW is not a false-skip, but an UNREVIEWED wrong skip is.
 """
 
@@ -47,15 +47,15 @@ def _labels(items):
     return {item.id: item for item in items}
 
 
-# ── D3-10 disposition bar: false-skip scoring (T-3-04) ─────────────────────────
+# ── D3-10 selection bar: false-skip scoring (T-3-04) ─────────────────────────
 
 
-def test_review_routed_disposition_miss_is_not_a_false_skip() -> None:
+def test_review_routed_selection_miss_is_not_a_false_skip() -> None:
     """A wrong skip routed to review does NOT count; an unreviewed wrong skip does."""
     labels = _labels(
         [
-            Labelled(id="a", stage="disposition", gold_disposition="keep"),
-            Labelled(id="b", stage="disposition", gold_disposition="keep"),
+            Labelled(id="a", stage="disposition", gold_selection="keep"),
+            Labelled(id="b", stage="disposition", gold_selection="keep"),
         ]
     )
     results = [
@@ -67,14 +67,14 @@ def test_review_routed_disposition_miss_is_not_a_false_skip() -> None:
                     confidence=0.95, needs_review=False),
     ]
     score = score_pilot(results, labels)
-    assert score["disposition_false_skips"] == 1
+    assert score["selection_false_skips"] == 1
 
 
 def test_correct_skips_and_keeps_are_not_false_skips() -> None:
     labels = _labels(
         [
-            Labelled(id="a", stage="disposition", gold_disposition="skip"),
-            Labelled(id="b", stage="disposition", gold_disposition="keep"),
+            Labelled(id="a", stage="disposition", gold_selection="skip"),
+            Labelled(id="b", stage="disposition", gold_selection="keep"),
         ]
     )
     results = [
@@ -83,7 +83,7 @@ def test_correct_skips_and_keeps_are_not_false_skips() -> None:
         PilotResult(id="b", stage="disposition", category="keep",
                     confidence=0.99, needs_review=False),   # correct keep
     ]
-    assert score_pilot(results, labels)["disposition_false_skips"] == 0
+    assert score_pilot(results, labels)["selection_false_skips"] == 0
 
 
 # ── D3-10 placement bar: accuracy ──────────────────────────────────────────────
@@ -114,14 +114,14 @@ def test_placement_accuracy_is_correct_bucket_fraction() -> None:
 # ── D3-11 calibration from the reliability curve ───────────────────────────────
 
 
-def test_calibrate_disposition_threshold_is_zero_false_skip_level() -> None:
-    """The disposition threshold is the confidence level above which no wrong
+def test_calibrate_selection_threshold_is_zero_false_skip_level() -> None:
+    """The selection threshold is the confidence level above which no wrong
     skip is accepted — here a wrong skip sits at 0.85 (bin [0.8, 0.9))."""
     labels = _labels(
         [
-            Labelled(id="a", stage="disposition", gold_disposition="keep"),
-            Labelled(id="b", stage="disposition", gold_disposition="skip"),
-            Labelled(id="c", stage="disposition", gold_disposition="keep"),
+            Labelled(id="a", stage="disposition", gold_selection="keep"),
+            Labelled(id="b", stage="disposition", gold_selection="skip"),
+            Labelled(id="c", stage="disposition", gold_selection="keep"),
         ]
     )
     results = [
@@ -135,7 +135,7 @@ def test_calibrate_disposition_threshold_is_zero_false_skip_level() -> None:
     score = score_pilot(results, labels)
     thresholds = calibrate_thresholds(score["reliability"])
     # No accepted wrong skip may have confidence >= the threshold → 0.9 (the bin hi).
-    assert thresholds["disposition_skip_min_confidence"] == pytest.approx(0.9)
+    assert thresholds["selection_skip_min_confidence"] == pytest.approx(0.9)
 
 
 def test_calibrate_placement_threshold_is_the_ninety_percent_knee() -> None:
@@ -188,7 +188,7 @@ def _cfg(tmp_path) -> Config:
         destination=os.fspath(tmp_path),
         llm={"provider": "mock", "model": "mock"},
         classify={"placement_excerpt_kb": 4, "placement_min_confidence": 0.70,
-                  "disposition_skip_min_confidence": 0.90},
+                  "selection_skip_min_confidence": 0.90},
     )
 
 
@@ -262,7 +262,7 @@ def _write_config(tmp_path, catalog_path) -> str:
         "[llm]\nprovider = \"mock\"\nmodel = \"mock\"\n\n"
         "[classify]\nplacement_excerpt_kb = 4\n"
         "placement_min_confidence = 0.70\n"
-        "disposition_skip_min_confidence = 0.90\n",
+        "selection_skip_min_confidence = 0.90\n",
         encoding="utf-8",
     )
     return os.fspath(config_path)
@@ -284,8 +284,8 @@ def test_pilot_json_reports_bars_thresholds_and_projection(m1_catalog, tmp_path)
     payload = json.loads(out[0])
     assert "projected_wall_clock_hours" in payload
     assert "placement_accuracy" in payload
-    assert "disposition_false_skips" in payload
-    assert "disposition_skip_min_confidence" in payload
+    assert "selection_false_skips" in payload
+    assert "selection_skip_min_confidence" in payload
     assert "placement_min_confidence" in payload
     assert payload["placement_accuracy"] == pytest.approx(1.0)
 

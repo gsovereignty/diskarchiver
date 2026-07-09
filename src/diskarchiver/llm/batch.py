@@ -8,13 +8,13 @@ Three pure catalog reads feed the Tier-2 orchestrator (:mod:`diskarchiver.classi
     two forced-override populations are filtered out UPSTREAM here so they can
     never enter the LLM's decision space (D3-04) — the exclusion mirrors the
     predicate ``rules.KEEP_DOMINANCE_SQL`` uses (defence-in-depth).
-  * :func:`select_ambiguous_trees` — the M1-deferred DISPOSITION input set:
+  * :func:`select_ambiguous_trees` — the M1-deferred SELECTION input set:
     ``tree_instances`` that are not a forced-keep class (``backup:time-machine``
     or all-sensitive members) and not already confidently Tier-1-skipped — the
     ambiguous OS/app-scaffolding-vs-user-data trees (G-11) M1 left at default-keep
     (D2-03) for the LLM to judge (FR-C9).
   * :func:`pack_batches` — groups items so ``fixed + Σinput + reserved ≤ ctx×0.8``
-    with per-stage sizing (disposition metadata-only batches larger; placement
+    with per-stage sizing (selection metadata-only batches larger; placement
     excerpt-bearing batches smaller, Q-18). Each batch carries a stable resume
     key (the batch is the resume unit, NFR-2).
 
@@ -45,10 +45,10 @@ RESERVED_OUTPUT_TOKENS = 128
 #: Fraction of the context window the packer will fill (leaves generation headroom).
 CTX_BUDGET_FRACTION = 0.8
 
-#: Per-stage max items per batch (Q-18): disposition is metadata-only so batches
+#: Per-stage max items per batch (Q-18): selection is metadata-only so batches
 #: are larger; placement carries the Q-8 CAS excerpt so batches are smaller. The
 #: token budget bounds it further whenever items are large.
-DISPOSITION_MAX_BATCH = 10
+SELECTION_MAX_BATCH = 10
 PLACEMENT_MAX_BATCH = 4
 
 #: ~4 chars/token char-heuristic (RESEARCH: not a per-model tokenizer).
@@ -114,7 +114,7 @@ def pack_batches(items: list[dict], capabilities: Capabilities, stage: str) -> l
     thus the resume key — is reproducible across runs.
     """
     budget = context_budget(capabilities)
-    max_batch = DISPOSITION_MAX_BATCH if stage == "disposition" else PLACEMENT_MAX_BATCH
+    max_batch = SELECTION_MAX_BATCH if stage == "disposition" else PLACEMENT_MAX_BATCH
 
     batches: list[dict] = []
     current: list[dict] = []
@@ -134,7 +134,7 @@ def pack_batches(items: list[dict], capabilities: Capabilities, stage: str) -> l
 
 # ── placement remainder selection (D3-04 upstream filter) ─────────────────────
 
-# Unique keep objects (disposition keep, no skip:*) lacking a Tier-1 placement row,
+# Unique keep objects (selection keep, no skip:*) lacking a Tier-1 placement row,
 # excluding objects.sensitive=1 and objects all of whose live sightings are Time
 # Machine members — the same predicate rules.KEEP_DOMINANCE_SQL uses (D3-04).
 _REMAINDER_SQL = """
@@ -229,11 +229,11 @@ def select_remainder(
     return items
 
 
-# ── ambiguous-tree selection (FR-C9 disposition input) ────────────────────────
+# ── ambiguous-tree selection (FR-C9 selection input) ────────────────────────
 
 # tree_instances in the M1-deferred default-keep set: NOT a forced-keep class
 # (backup:time-machine, or all members sensitive → D3-04) and NOT already
-# confidently Tier-1-skipped (some member lacks a disposition skip:* row).
+# confidently Tier-1-skipped (some member lacks a selection skip:* row).
 _AMBIGUOUS_TREES_SQL = """
 SELECT ti.id, ti.tree_hash, ti.root_path, ti.kind, ti.member_count, ti.total_bytes
 FROM tree_instances ti

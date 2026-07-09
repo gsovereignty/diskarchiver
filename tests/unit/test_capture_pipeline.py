@@ -15,8 +15,8 @@ from pathlib import Path
 from diskarchiver import config as config_mod
 from diskarchiver.cas import store as cas_store
 from diskarchiver.catalog.writer import CatalogWriter
-from diskarchiver.selection.bundles import BundleConfig
 from diskarchiver.scan import capture, hasher, walk
+from diskarchiver.selection.bundles import BundleConfig
 
 _NOW = "2026-07-07T00:00:00Z"
 

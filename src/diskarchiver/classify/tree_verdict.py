@@ -1,21 +1,21 @@
-"""FR-C9 Tier-2 disposition of ambiguous trees + Q-20 keep-dominance propagation.
+"""FR-C9 Tier-2 selection of ambiguous trees + Q-20 keep-dominance propagation.
 
-Two responsibilities, both G1-critical (a false disposition-skip is permanent
+Two responsibilities, both G1-critical (a false selection-skip is permanent
 data loss at retirement, Pitfall 4):
 
-  * :func:`classify_ambiguous_trees` obtains the INITIAL Tier-2 disposition
+  * :func:`classify_ambiguous_trees` obtains the INITIAL Tier-2 selection
     verdict for the M1-deferred ambiguous trees. It builds a METADATA-ONLY tree
     item (root + ranked member dirs + member-kind summary + size + member_count;
-    NO content excerpt — disposition is metadata-only, DD-2), runs it through the
-    provider + retry ladder, validates against ``DISPOSITION_SCHEMA``, and records
+    NO content excerpt — selection is metadata-only, DD-2), runs it through the
+    provider + retry ladder, validates against ``SELECTION_SCHEMA``, and records
     ONE ``stage='disposition' tier='llm'`` row per tree (``source=model+prompt_version``,
     ``input_digest`` captured). The FR-C4 keep-default is hard-coded: a skip below
-    the strict disposition-skip threshold — or any malformed / low-confidence /
+    the strict selection-skip threshold — or any malformed / low-confidence /
     model-``needs_review`` verdict — is recorded as ``keep`` + needs_review, NEVER
     a silent tree-skip (D3-10). Sensitive / Time Machine trees never reach the
     model (filtered upstream in :func:`batch.select_ambiguous_trees`, D3-04).
 
-  * :func:`propagate` DERIVES per-object dispositions from the recorded tree
+  * :func:`propagate` DERIVES per-object selections from the recorded tree
     verdicts by REUSING ``rules.KEEP_DOMINANCE_SQL`` (Pattern 5 / Q-20), not a new
     algorithm: every live sighting of a member object is staged with the tree's
     verdict inside the tree and ``keep`` everywhere else, then keep-dominance
@@ -26,7 +26,7 @@ data loss at retirement, Pitfall 4):
 Because a tree is not a content object, its verdict row is keyed by the tree's
 ``tree_hash``; an ``objects`` row for that hash is backfilled first so the
 ``classifications.hash → objects(hash)`` FK holds (mirroring the objects backfill
-in :func:`rules.compose_object_dispositions`). Such a row is inert: no ``files``
+in :func:`rules.compose_object_selections`). Such a row is inert: no ``files``
 sighting references a tree_hash, so it never appears in ``v_unaccounted`` / dedup.
 
 Writes go directly through the single catalog connection with parameterized
@@ -43,18 +43,18 @@ import sqlite3
 import blake3
 
 from diskarchiver import events
-from diskarchiver.selection import rules
 from diskarchiver.llm import batch
 from diskarchiver.llm import prompt as prompt_mod
 from diskarchiver.llm.retry import SUPERSEDE_ON_PROMPT_CHANGE_SQL, run_batch, tier2_source
+from diskarchiver.selection import rules
 
-#: Strict default disposition-skip confidence floor (pilot-tunable, D3-11): below
+#: Strict default selection-skip confidence floor (pilot-tunable, D3-11): below
 #: this a model skip falls back to keep + needs_review. Conservative placeholder.
-DEFAULT_DISPOSITION_SKIP_MIN_CONFIDENCE = 0.90
+DEFAULT_SELECTION_SKIP_MIN_CONFIDENCE = 0.90
 
-#: The tree/object disposition upsert (tier='llm'), modelled on
+#: The tree/object selection upsert (tier='llm'), modelled on
 #: rules._CLASSIFICATION_UPSERT_SQL. ON CONFLICT keeps re-runs idempotent (FR-C5).
-_DISPOSITION_LLM_UPSERT_SQL = (
+_SELECTION_LLM_UPSERT_SQL = (
     "INSERT INTO classifications "
     "(hash, stage, tier, source, category, confidence, rationale, input_digest, "
     "status, created_at) "
@@ -86,14 +86,14 @@ def _tree_verdict_row(
         return rules.KEEP, True, None, None
 
     verdict = result["verdict"]
-    disposition = verdict["disposition"]
+    selection = verdict["disposition"]
     confidence = verdict["confidence"]
     reason = verdict["skip_reason"]
     model_review = bool(verdict["needs_review"])
     rationale = verdict.get("rationale")
 
     confident_skip = (
-        disposition == "skip"
+        selection == "skip"
         and reason is not None
         and not model_review
         and confidence >= skip_threshold
@@ -102,7 +102,7 @@ def _tree_verdict_row(
         return rules.skip(reason), False, confidence, rationale
 
     # keep-default; flag needs_review whenever the model hedged toward skip/review.
-    needs_review = disposition == "skip" or model_review or confidence < skip_threshold
+    needs_review = selection == "skip" or model_review or confidence < skip_threshold
     return rules.KEEP, needs_review, confidence, rationale
 
 
@@ -113,7 +113,7 @@ def classify_ambiguous_trees(
     prompt_version: str,
     *,
     exemplars=(),
-    skip_threshold: float = DEFAULT_DISPOSITION_SKIP_MIN_CONFIDENCE,
+    skip_threshold: float = DEFAULT_SELECTION_SKIP_MIN_CONFIDENCE,
     capabilities=None,
 ) -> list[dict]:
     """Classify the M1-deferred ambiguous trees metadata-only (FR-C9); one row per tree.
@@ -130,7 +130,7 @@ def classify_ambiguous_trees(
     caps = capabilities if capabilities is not None else provider.probe()
 
     # Backfill an objects row per tree_hash so the classifications FK holds
-    # (mirrors rules.compose_object_dispositions). Inert: no files sight a tree.
+    # (mirrors rules.compose_object_selections). Inert: no files sight a tree.
     conn.executemany(
         "INSERT OR IGNORE INTO objects(hash, size, state) VALUES(?,?, 'pending')",
         [(t["tree_hash"], t["total_bytes"]) for t in trees],
@@ -171,7 +171,7 @@ def classify_ambiguous_trees(
             )
         for row in rows:
             conn.execute(SUPERSEDE_ON_PROMPT_CHANGE_SQL, (row[0], "disposition", source))
-        conn.executemany(_DISPOSITION_LLM_UPSERT_SQL, rows)
+        conn.executemany(_SELECTION_LLM_UPSERT_SQL, rows)
         events.emit(
             conn,
             "classify-tier2-batch",
@@ -191,7 +191,7 @@ _SKIP_TREE_VERDICTS_SQL = (
 
 
 def propagate(conn: sqlite3.Connection, source: str) -> int:
-    """Derive per-object dispositions from the tree verdicts by keep-dominance (Q-20).
+    """Derive per-object selections from the tree verdicts by keep-dominance (Q-20).
 
     Reuses ``rules.KEEP_DOMINANCE_SQL`` — every live sighting of a member object
     is staged with the tree's skip verdict inside the tree and ``keep`` elsewhere,
@@ -274,7 +274,7 @@ def propagate(conn: sqlite3.Connection, source: str) -> int:
 
     for row in class_rows:
         conn.execute(SUPERSEDE_ON_PROMPT_CHANGE_SQL, (row[0], "disposition", source))
-    conn.executemany(_DISPOSITION_LLM_UPSERT_SQL, class_rows)
+    conn.executemany(_SELECTION_LLM_UPSERT_SQL, class_rows)
     events.emit(
         conn,
         "classify-tier2-propagate",

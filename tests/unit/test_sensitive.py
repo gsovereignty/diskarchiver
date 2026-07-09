@@ -21,8 +21,8 @@ from __future__ import annotations
 import pytest
 
 from diskarchiver import config
-from diskarchiver.selection import sensitive, wordlists
 from diskarchiver.scan.walk import FLAG_SENSITIVE
+from diskarchiver.selection import sensitive, wordlists
 
 # The canonical BIP-0039 zero-entropy reference vector: eleven lowest-index words
 # ("abandon", index 0) followed by the checksum word ("about", index 3). This is the

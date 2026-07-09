@@ -1,4 +1,4 @@
-"""``capture`` verb — fused scan+hash+tee+disposition into the CAS (D2-10/D2-12).
+"""``capture`` verb — fused scan+hash+tee+selection into the CAS (D2-10/D2-12).
 
 The campaign workhorse (§11.2.4): resolves the drive binding exactly like ``scan``
 (FR-D3a), gates on SMART/``--accept-risk`` (FR-D5/D-10), then runs the fused
@@ -6,13 +6,13 @@ The campaign workhorse (§11.2.4): resolves the drive binding exactly like ``sca
 ``CatalogWriter``. In the single hash read it broadly tees keep-candidates to the
 destination CAS and publishes each via the 02-09 ``finalize_published_temp``
 protocol; after the walk it wires the Time Machine detector (02-07) and the
-keep-dominance disposition composition (02-04), advances ``drives.status``
+keep-dominance selection composition (02-04), advances ``drives.status``
 registered→scanned→classified with an FR-R4 event per transition (FR-D4/FR-R4),
 and prints the FR-S9 per-scan summary (files, bytes, errors, novelty %, throughput)
 from COMMITTED truth (never the in-run counters — WR-02).
 
 With no reachable / preflight-passed destination (FR-I8) it degrades to INDEX-ONLY
-(FR-I5): hash + catalog + disposition with NO CAS write, staying at ``classified``
+(FR-I5): hash + catalog + selection with NO CAS write, staying at ``classified``
 and deferring the tee to a later ``ingest --pending`` (02-13). The generation is
 catalog-as-checkpoint resumable (D-14) and a mid-run destination write failure is
 left ``interrupted`` with a clean ClickException — never a stranded ``running`` or a
@@ -30,9 +30,9 @@ import click
 from .. import __version__, events
 from ..catalog.writer import CatalogWriter
 from ..config import load_rule_pack
-from ..selection import rules as disposition_rules
-from ..selection.bundles import BundleConfig
 from ..scan import capture, hasher, health
+from ..selection import rules as selection_rules
+from ..selection.bundles import BundleConfig
 from . import open_catalog, resolve_platform
 from .preflight_dest import latest_preflight_verdict
 
@@ -106,7 +106,7 @@ def run(config_path: str | None, slug: str) -> list[str]:
 
         fused, staging_root, defer_reason = _resolve_mode(cfg, conn)
 
-        # Load the disposition/detection rule packs (fail-closed, T-02-01).
+        # Load the selection/detection rule packs (fail-closed, T-02-01).
         junk_pack = load_rule_pack("junk")
         junk_rules = junk_pack.sections
         sensitive_config = load_rule_pack("sensitive").sections.get("sensitive")
@@ -325,8 +325,8 @@ def run(config_path: str | None, slug: str) -> list[str]:
                 tm_writer.close()
             conn.commit()
 
-        # ── keep-dominance disposition composition (02-04), then scanned →
-        #    classified (FR-D4/FR-R4). Both fused and index-only resolve disposition
+        # ── keep-dominance selection composition (02-04), then scanned →
+        #    classified (FR-D4/FR-R4). Both fused and index-only resolve selection
         #    and reach `classified`; NEITHER advances to `ingested` here (that is
         #    02-13's ingest pass, FR-I5). ─────────────────────────────────────────
         disp_writer = CatalogWriter(
@@ -336,7 +336,7 @@ def run(config_path: str | None, slug: str) -> list[str]:
         )
         disp_writer.start()
         try:
-            classified_count = disposition_rules.compose_object_dispositions(
+            classified_count = selection_rules.compose_object_selections(
                 conn, disp_writer, drive_id, junk_rules
             )
         finally:

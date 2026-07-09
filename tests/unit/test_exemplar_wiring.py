@@ -51,7 +51,7 @@ def _cfg(tmp_path) -> Config:
         destination=os.fspath(tmp_path),
         llm={"provider": "mock", "model": "mock"},
         classify={"placement_excerpt_kb": 4, "placement_min_confidence": 0.70,
-                  "disposition_skip_min_confidence": 0.90},
+                  "selection_skip_min_confidence": 0.90},
     )
 
 

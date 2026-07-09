@@ -119,7 +119,7 @@ class RulePack:
 
     ``version`` (from the pack's top-level ``version`` key, default 0) and
     ``content_hash`` (a stable BLAKE3 hex digest of the raw file bytes) let
-    disposition consumers record exactly which rule revision was applied into
+    selection consumers record exactly which rule revision was applied into
     the catalog. ``sections`` holds every remaining top-level table/array.
     """
 

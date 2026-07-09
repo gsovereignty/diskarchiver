@@ -2,12 +2,12 @@
 
 End-to-end proof of Task 3's contract (D2-18, §8.6.1, FR-C9, FR-R4):
   * ``approve <slug>:<dir>`` materializes ``approved`` skip classification rows for
-    objects under the node and writes exactly one ``disposition-approve`` event
+    objects under the node and writes exactly one ``selection-approve`` event
     (events row count == JSONL line count — FR-R4 dual-write);
   * approve-parent then reject-child leaves the child subtree with NO active
     approved-skip row (child-override cascade proven end-to-end, D2-18);
   * ``approve --defer`` writes zero approved-skip classifications + a
-    ``disposition-defer`` event;
+    ``selection-defer`` event;
   * unknown slug → clean ClickException; approving a sensitive-only directory
     writes zero skip rows (D2-04);
   * the ``classifications`` rows written are exactly what ``v_unaccounted`` counts
@@ -120,7 +120,7 @@ def test_approve_materializes_and_emits_single_event(tmp_path) -> None:
     conn = db.connect(catalog_path)
     assert _approved_skip(conn, h)
     (n_events,) = conn.execute(
-        "SELECT COUNT(*) FROM events WHERE kind='disposition-approve' AND subject='d1'"
+        "SELECT COUNT(*) FROM events WHERE kind='selection-approve' AND subject='d1'"
     ).fetchone()
     assert n_events == 1
     # Dual-write: events row count == JSONL line count (FR-R4).
@@ -128,7 +128,7 @@ def test_approve_materializes_and_emits_single_event(tmp_path) -> None:
     approve_lines = [
         ln
         for ln in jsonl.read_text(encoding="utf-8").splitlines()
-        if '"disposition-approve"' in ln
+        if '"selection-approve"' in ln
     ]
     assert len(approve_lines) == n_events
     conn.close()
@@ -164,7 +164,7 @@ def test_defer_writes_no_skip_and_stays_unaccounted(tmp_path) -> None:
     assert not _approved_skip(conn, h)  # defer never approves a skip
     assert _in_unaccounted(conn, h)  # deferred object is NOT retirement-safe
     (n_defer,) = conn.execute(
-        "SELECT COUNT(*) FROM events WHERE kind='disposition-defer' AND subject='d1'"
+        "SELECT COUNT(*) FROM events WHERE kind='selection-defer' AND subject='d1'"
     ).fetchone()
     assert n_defer == 1
     conn.close()
@@ -187,7 +187,7 @@ def test_reject_child_overrides_parent_approve(tmp_path) -> None:
     assert _approved_skip(conn, win)  # Windows child still skipped
     assert not _approved_skip(conn, doc)  # Docs child kept (child-override cascade)
     (n_reject,) = conn.execute(
-        "SELECT COUNT(*) FROM events WHERE kind='disposition-reject' AND subject='d1'"
+        "SELECT COUNT(*) FROM events WHERE kind='selection-reject' AND subject='d1'"
     ).fetchone()
     assert n_reject == 1
     conn.close()
@@ -242,7 +242,7 @@ def test_approve_all_covers_top_level_groups(tmp_path) -> None:
     assert _approved_skip(conn, b)
     # One event per top-level decision group.
     (n_events,) = conn.execute(
-        "SELECT COUNT(*) FROM events WHERE kind='disposition-approve' AND subject='d1'"
+        "SELECT COUNT(*) FROM events WHERE kind='selection-approve' AND subject='d1'"
     ).fetchone()
     assert n_events == 2
     conn.close()
@@ -260,7 +260,7 @@ def test_event_detail_is_json_and_carries_dir(tmp_path) -> None:
 
     conn = db.connect(catalog_path)
     (detail,) = conn.execute(
-        "SELECT detail FROM events WHERE kind='disposition-approve' ORDER BY id DESC LIMIT 1"
+        "SELECT detail FROM events WHERE kind='selection-approve' ORDER BY id DESC LIMIT 1"
     ).fetchone()
     parsed = json.loads(detail)
     assert parsed["dir"] == "Backup"

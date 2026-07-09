@@ -1,11 +1,11 @@
-"""FR-C9 Tier-2 tree disposition + Q-20 keep-dominance propagation (03-05 Task 2).
+"""FR-C9 Tier-2 tree selection + Q-20 keep-dominance propagation (03-05 Task 2).
 
-``tree_verdict.classify_ambiguous_trees`` obtains the initial Tier-2 disposition
+``tree_verdict.classify_ambiguous_trees`` obtains the initial Tier-2 selection
 verdict for the M1-deferred ambiguous trees — metadata-only through the provider
 (DD-2, no excerpt) — recording ONE ``stage='disposition' tier='llm'`` row per
 tree with the FR-C4 keep-default (a below-threshold skip ⇒ keep + needs_review,
 never a silent tree-skip). ``tree_verdict.propagate`` then DERIVES per-object
-dispositions by reusing ``rules.KEEP_DOMINANCE_SQL`` (Pattern 5 / Q-20): all
+selections by reusing ``rules.KEEP_DOMINANCE_SQL`` (Pattern 5 / Q-20): all
 sightings under a skip → skip; any outside/keep-worthy sighting → keep;
 sensitive / Time Machine members → keep (absolute overrides).
 """
@@ -107,7 +107,7 @@ def _new_tree(conn, drive_id, root, kind="project:generic", member_count=1, tota
     ).lastrowid
 
 
-def _llm_disposition(conn, label_hash, source):
+def _llm_selection(conn, label_hash, source):
     return conn.execute(
         "SELECT category FROM classifications "
         "WHERE hash=? AND stage='disposition' AND tier='llm' AND source=?",
@@ -163,7 +163,7 @@ def test_below_threshold_tree_skip_is_keep_needs_review(m1_catalog) -> None:
     pv = prompt_mod.prompt_version(
         "disposition", prompt_mod.render_prompt("disposition", {}, []).system
     )
-    # confidence 0.4 is BELOW the 0.9 disposition-skip threshold.
+    # confidence 0.4 is BELOW the 0.9 selection-skip threshold.
     provider = ScriptedProvider({_tree_id_for("Maybe"): _skip_verdict("os", 0.4)})
 
     results = tree_verdict.classify_ambiguous_trees(conn, provider, "mock", pv, skip_threshold=0.9)
@@ -215,10 +215,10 @@ def test_propagation_covers_all_keep_dominance_cases(m1_catalog) -> None:
 
     tree_verdict.propagate(conn, source)
 
-    assert _llm_disposition(conn, _digest("po-only"), source)[0] == "skip:os"
-    assert _llm_disposition(conn, _digest("po-out"), source)[0] == "keep"
-    assert _llm_disposition(conn, _digest("po-sens"), source)[0] == "keep"
-    assert _llm_disposition(conn, _digest("po-tm"), source)[0] == "keep"
+    assert _llm_selection(conn, _digest("po-only"), source)[0] == "skip:os"
+    assert _llm_selection(conn, _digest("po-out"), source)[0] == "keep"
+    assert _llm_selection(conn, _digest("po-sens"), source)[0] == "keep"
+    assert _llm_selection(conn, _digest("po-tm"), source)[0] == "keep"
 
     # No MEMBER object carrying a keep-worthy/outside sighting is ever skipped
     # (the tree's own verdict row is keyed by tree_hash, not a member object).

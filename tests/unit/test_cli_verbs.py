@@ -88,14 +88,14 @@ def test_ingest_no_slug_no_pending_exits_cleanly() -> None:
 # into ``cli.py`` (a follow-up owned by cli.py, which 02-10 does not modify).
 #
 # NOTE (02-12): ``capture`` is likewise omitted — plan 02-12 filled its ``run()``
-# body (fused scan+hash+tee+disposition, D2-10/D2-12/§11.2.4), so it is no longer a
+# body (fused scan+hash+tee+selection, D2-10/D2-12/§11.2.4), so it is no longer a
 # not-yet-implemented stub. It remains asserted in ``--help`` above and is exercised
 # by tests/integration/test_capture_command.py. The ``cli.py`` delegator passes
 # ``run(config_path, slug)`` unchanged; the destination is resolved from the new
 # ``config.destination`` field (02-12 does not modify cli.py).
 #
 # NOTE (02-13): ``ingest`` is likewise omitted — plan 02-13 filled its ``run()`` body
-# (separate disposition-gated CAS staging + Gate-1 approval + FR-I5 ``--pending``,
+# (separate selection-gated CAS staging + Gate-1 approval + FR-I5 ``--pending``,
 # D2-13/D2-14/D2-21), so it is no longer a not-yet-implemented stub. It remains
 # asserted in ``--help`` above and its clean no-slug/no-pending refusal is proven by
 # ``test_ingest_no_slug_no_pending_exits_cleanly``; the full behavior is exercised by

@@ -27,7 +27,7 @@ def _digest(label: str) -> bytes:
 
 
 def _add_keep(conn, label: str) -> None:
-    """Add an approved disposition keep row for ``label`` (a genuine keep object)."""
+    """Add an approved selection keep row for ``label`` (a genuine keep object)."""
     conn.execute(
         "INSERT INTO classifications "
         "(hash, stage, tier, source, category, confidence, input_digest, status, created_at) "

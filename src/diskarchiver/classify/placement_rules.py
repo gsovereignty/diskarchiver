@@ -7,7 +7,7 @@ the RESEARCH Pitfall-7 path-signal document rules. Its job is to place every
 unique object a rule can *confidently* place into the frozen nine-bucket
 taxonomy (SPEC §12.1), leaving the ambiguous remainder to the Tier-2 LLM.
 
-Design guarantees, all mirrored from the M1 disposition engine:
+Design guarantees, all mirrored from the M1 selection engine:
 
   * the nine top-level taxonomy roots are a CLOSED vocabulary — :func:`place`
     refuses any category whose top level is outside :data:`NINE_BUCKETS`, so an

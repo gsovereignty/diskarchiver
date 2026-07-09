@@ -5,9 +5,9 @@ NFR-1) and record every state change + deletion as an :func:`events.emit`
 dual-write inside the caller's transaction, then ``conn.commit()`` (FR-R4).
 
 D2-13 reconciliation: broad teeing (D2-12) publishes bytes to the CAS before
-Gate-1 approval, so an object whose FINAL disposition resolves to ``skip`` must be
+Gate-1 approval, so an object whose FINAL selection resolves to ``skip`` must be
 reclaimed and NEVER counted as staged-keep. The staged-keep tally is therefore
-derived from committed ``objects.state`` filtered by disposition (NOT an in-memory
+derived from committed ``objects.state`` filtered by selection (NOT an in-memory
 tee counter), so it stays correct across a kill-9 resume (mirrors the committed-
 truth tally at ``commands/scan.py``).
 
@@ -24,8 +24,8 @@ import sqlite3
 from diskarchiver import events
 from diskarchiver.cas import store
 
-# Keep-dominance (D2-02/D2-04): an object's disposition resolves to ``skip`` ONLY
-# when it has an explicit skip disposition classification, has NO keep disposition
+# Keep-dominance (D2-02/D2-04): an object's selection resolves to ``skip`` ONLY
+# when it has an explicit skip selection classification, has NO keep selection
 # classification, and is neither sensitive (FR-S11) nor a Time Machine member
 # (FR-C10/S12) — the two mandatory file-level rescues force-keep it regardless.
 _SKIP_DISPOSED_SQL = """
@@ -47,7 +47,7 @@ WHERE o.sensitive = 0
   )
 """
 
-#: The staged-keep tally: objects physically staged whose disposition is NOT skip
+#: The staged-keep tally: objects physically staged whose selection is NOT skip
 #: (keep-dominance). Derived from committed truth, never an in-memory counter.
 _STAGED_KEEP_TALLY_SQL = (
     "SELECT COUNT(*) FROM objects WHERE state = 'staged' "
@@ -63,7 +63,7 @@ class CleanupRefused(Exception):
 def staged_keep_tally(conn: sqlite3.Connection) -> int:
     """Count staged-keep objects from committed ``objects.state`` (D2-13/FR-I2).
 
-    Teed-then-skipped objects are excluded because their disposition resolves to
+    Teed-then-skipped objects are excluded because their selection resolves to
     ``skip``; a resume recomputes the same count (no volatile counter).
     """
     (count,) = conn.execute(_STAGED_KEEP_TALLY_SQL).fetchone()
@@ -71,7 +71,7 @@ def staged_keep_tally(conn: sqlite3.Connection) -> int:
 
 
 def auto_clean_teed_then_skipped(conn: sqlite3.Connection, staging_root: str) -> int:
-    """Reclaim CAS bytes for teed objects whose final disposition is skip (D2-13).
+    """Reclaim CAS bytes for teed objects whose final selection is skip (D2-13).
 
     For each skip-disposed object present in the CAS (or still marked ``staged``):
     unlink the CAS object (idempotent — a missing file is tolerated), flip

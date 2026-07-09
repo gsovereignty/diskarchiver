@@ -5,7 +5,7 @@ real model): a placement item's ``input_digest`` reflects the attached CAS
 excerpt, a re-run with unchanged inputs reproduces byte-identical rows (no
 duplicate / no churn), an interruption resumes from the first incomplete batch,
 and below-threshold / no-second-level placements route to the top-level bucket
-(D3-13 needs_review) — while a below-threshold disposition-skip stays keep
+(D3-13 needs_review) — while a below-threshold selection-skip stays keep
 (never a silent skip).
 """
 
@@ -37,7 +37,7 @@ def _cfg(tmp_path) -> Config:
         destination=os.fspath(tmp_path),
         llm={"provider": "mock", "model": "mock"},
         classify={"placement_excerpt_kb": 4, "placement_min_confidence": 0.70,
-                  "disposition_skip_min_confidence": 0.90},
+                  "selection_skip_min_confidence": 0.90},
     )
 
 

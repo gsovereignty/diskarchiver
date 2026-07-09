@@ -157,7 +157,7 @@ def _add_skip(
     size: int = 10,
     tree_instance_id: int | None = None,
 ) -> None:
-    """Add a file + object + a proposed Tier-1 skip:<reason> disposition row."""
+    """Add a file + object + a proposed Tier-1 skip:<reason> selection row."""
     conn.execute(
         "INSERT INTO files (drive_id, first_scan_id, scan_id, path, size, mtime, hash, "
         "tree_instance_id) VALUES (?,?,?,?,?,?,?,?)",

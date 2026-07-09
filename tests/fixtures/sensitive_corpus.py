@@ -68,7 +68,7 @@ DECOY_RELPATHS: tuple[str, ...] = (
 
 @dataclass(frozen=True)
 class SensitiveItem:
-    """One labelled sensitive artifact and its expected disposition.
+    """One labelled sensitive artifact and its expected selection.
 
     ``expected_force_keep`` is always ``True`` (recall-first, D2-06); a match
     force-keeps the file even inside a skipped directory (D2-04) and routes it to

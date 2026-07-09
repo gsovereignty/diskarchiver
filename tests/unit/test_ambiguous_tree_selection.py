@@ -1,10 +1,10 @@
 """FR-C9 ambiguous-tree selection + Q-18 batch packer (03-05 Task 1).
 
 ``batch.select_ambiguous_trees`` yields the M1-deferred default-keep tree set the
-Tier-2 LLM must disposition: ``tree_instances`` that are NOT a forced-keep class
+Tier-2 LLM must selection: ``tree_instances`` that are NOT a forced-keep class
 (``backup:time-machine`` / all-sensitive members, D3-04) and NOT already
 confidently Tier-1-skipped. ``batch.pack_batches`` groups items so
-``fixed + Σinput + reserved ≤ ctx×0.8`` with per-stage sizing (disposition
+``fixed + Σinput + reserved ≤ ctx×0.8`` with per-stage sizing (selection
 metadata-only batches larger; placement excerpt-bearing batches smaller, Q-18),
 each carrying a stable resume key.
 """
@@ -27,7 +27,7 @@ def _add_tree(conn, *, root: str, kind: str, members, sensitive=(), skipped=()):
     """Seed a tree_instance on drive 1 with ``members`` = [(label, relpath, filekind)].
 
     ``sensitive`` = labels forced ``objects.sensitive=1``; ``skipped`` = labels
-    given an approved ``skip:junk`` disposition row (so the tree is "already
+    given an approved ``skip:junk`` selection row (so the tree is "already
     Tier-1-skipped"). Returns the new tree_instance id.
     """
     drive_id = conn.execute(
@@ -132,8 +132,8 @@ def test_pack_batches_respects_budget_and_per_stage_sizing() -> None:
         assert cost <= budget
         assert group["resume_key"]  # every batch carries a stable resume key
 
-    # Same items → placement batches are SMALLER than disposition batches (Q-18:
-    # placement carries the excerpt, disposition is metadata-only).
+    # Same items → placement batches are SMALLER than selection batches (Q-18:
+    # placement carries the excerpt, selection is metadata-only).
     max_disp = max(len(g["items"]) for g in disp)
     max_place = max(len(g["items"]) for g in place)
     assert max_place < max_disp

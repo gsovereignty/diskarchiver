@@ -258,7 +258,7 @@ def report(ctx: click.Context, kind: str, json_output: bool) -> None:
     default=None,
     help="Write to this file instead of stdout (required for parquet).",
 )
-@click.option("--stage", "stage", default=None, help="Filter: disposition | placement.")
+@click.option("--stage", "stage", default=None, help="Filter: selection | placement.")
 @click.option("--tier", "tier", default=None, help="Filter: rule | llm | manual.")
 @click.option(
     "--status",
@@ -295,13 +295,13 @@ def export(
 @main.command()
 @click.argument("slug", required=False)
 @click.option(
-    "--disposition",
-    "disposition",
+    "--select",
+    "select",
     is_flag=True,
     default=False,
     help="Compose keep-dominance keep/skip verdicts from already-hashed files "
     "(backfills the objects layer; NO source re-read). Use when a drive was scanned "
-    "with 'scan' or its 'capture' health-halted before the disposition step.",
+    "with 'scan' or its 'capture' health-halted before the selection step.",
 )
 @click.option(
     "--tier1",
@@ -315,7 +315,7 @@ def export(
     "tier2",
     is_flag=True,
     default=False,
-    help="Run the local-only Tier-2 LLM pass: ambiguous-tree disposition + "
+    help="Run the local-only Tier-2 LLM pass: ambiguous-tree selection + "
     "placement of the remainder with a CAS excerpt (FR-C3/C4/C5, resumable).",
 )
 @click.option(
@@ -363,7 +363,7 @@ def export(
 def classify(
     ctx: click.Context,
     slug: str | None,
-    disposition: bool,
+    select: bool,
     tier1: bool,
     tier2: bool,
     vision: bool,
@@ -372,14 +372,14 @@ def classify(
     limit: int | None,
     json_output: bool,
 ) -> None:
-    """Run disposition/Tier-1/Tier-2/vision placement or report coverage."""
+    """Run selection/Tier-1/Tier-2/vision placement or report coverage."""
     from .commands import classify as impl
 
     _echo(
         impl.run(
             ctx.obj[CONFIG_OBJ_KEY],
             slug=slug,
-            disposition=disposition,
+            select=select,
             tier1=tier1,
             tier2=tier2,
             vision=vision,

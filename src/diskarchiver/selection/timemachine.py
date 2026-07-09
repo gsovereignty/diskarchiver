@@ -41,8 +41,8 @@ from dataclasses import dataclass
 
 from diskarchiver import events
 from diskarchiver.catalog.writer import CatalogWriter
-from diskarchiver.selection import treehash
 from diskarchiver.scan import hasher, walk
+from diskarchiver.selection import treehash
 
 _log = logging.getLogger("diskarchiver.selection.timemachine")
 
@@ -92,7 +92,7 @@ def is_protected_tree_member(kind: str | None) -> bool:
     """The FR-C10 force-keep predicate: is ``kind`` a Time Machine tree? (D2-04).
 
     Returns ``True`` iff ``kind == 'backup:time-machine'``. This is the absolute
-    keep override the disposition verdict (02-04) and the ``capture`` per-entry
+    keep override the selection verdict (02-04) and the ``capture`` per-entry
     handler (02-12) consume so a Time Machine member is ``keep`` even when its
     enclosing directory matches a ``skip:*`` rule — zero skips inside a detected
     TM tree (FR-C10/G1). Pure and dependency-free so 02-04 can import it without

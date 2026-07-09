@@ -1,7 +1,7 @@
 """Deterministic synthetic *M1-catalog* factory (Phase 3 / M2).
 
 Where :mod:`multi_drive` builds a real on-disk source tree plus its catalog
-rows for the disposition/dedup/CAS integration tests, this factory builds a
+rows for the selection/dedup/CAS integration tests, this factory builds a
 purely **catalog-side** corpus: it opens a fully-migrated catalog and populates
 ``objects`` / ``files`` / ``tree_instances`` / ``classifications`` directly, so
 the whole Phase-3 Tier-1 placement and ``llm/`` machinery is unit-testable with
@@ -95,13 +95,13 @@ _SIGHTINGS: tuple[tuple[str, int, str], ...] = (
 _TM_ROOT_PATH = "Backups.backupdb"
 _TM_MEMBER_PATH = "Backups.backupdb/Latest/doc.pdf"
 
-# ── M1 disposition classifications ─────────────────────────────────────────────
+# ── M1 selection classifications ─────────────────────────────────────────────
 # A representative handful of stage='disposition', tier='rule' rows so the
 # placement remainder is well-defined: approved keeps flow on to placement, the
 # approved skip:junk is accounted-for and out of the remainder. Force-kept
 # populations (sensitive, TM member) carry their keep verdict here too.
 # (object_label, source, category, status)
-_DISPOSITIONS: tuple[tuple[str, str, str, str], ...] = (
+_SELECTIONS: tuple[tuple[str, str, str, str], ...] = (
     ("finder-dsstore", "rule:junk", "skip:junk", "approved"),
     ("photo-canon-raw", "rule:default-keep", "keep", "approved"),
     ("quarterly-report", "rule:default-keep", "keep", "approved"),
@@ -147,7 +147,7 @@ def build_m1_catalog(path: str | os.PathLike[str]) -> sqlite3.Connection:
     populates a small fixed corpus: two drives, ≥12 objects spanning Tier-1 and
     Tier-2 kinds, cross-drive duplicate sightings, a sensitive object, a
     ``backup:time-machine`` tree with a member file, and a handful of M1
-    disposition rule classifications.
+    selection rule classifications.
 
     The returned read/write connection is left open (caller closes it — the
     ``m1_catalog`` conftest fixture does so on teardown).
@@ -221,7 +221,7 @@ def build_m1_catalog(path: str | os.PathLike[str]) -> sqlite3.Connection:
         (tm_tree_id, tm_drive_id, _TM_MEMBER_PATH),
     )
 
-    # (5) classifications — the M1 disposition rule rows (stage='disposition',
+    # (5) classifications — the M1 selection rule rows (stage='disposition',
     #     tier='rule'); objects exist (FR constraint) so the FK resolves.
     conn.executemany(
         "INSERT INTO classifications "
@@ -231,7 +231,7 @@ def build_m1_catalog(path: str | os.PathLike[str]) -> sqlite3.Connection:
         "category=excluded.category, status=excluded.status, created_at=excluded.created_at",
         [
             (_by_label[label][0], source, category, status, _TS)
-            for label, source, category, status in _DISPOSITIONS
+            for label, source, category, status in _SELECTIONS
         ],
     )
 

@@ -47,7 +47,7 @@ def catalog_config(tmp_path):
     """Build an M1 catalog + a config pointing at it, place Tier-1, seed one LLM row.
 
     Returns ``(config_path, catalog_path)``. After setup the ``classifications``
-    table holds: 5 fixture disposition rows + 7 Tier-1 placement rows + 1 seeded LLM
+    table holds: 5 fixture selection rows + 7 Tier-1 placement rows + 1 seeded LLM
     placement row = 13 rows, of which 8 are ``stage='placement'`` and exactly 1 is
     ``tier='llm'``.
     """
@@ -103,7 +103,7 @@ def test_json_export_to_stdout_is_a_single_json_array(catalog_config) -> None:
     assert len(lines) == 1  # one line = one JSON document
     rows = json.loads(lines[0])
     assert isinstance(rows, list)
-    assert len(rows) == 13  # 5 disposition + 7 tier-1 placement + 1 llm placement
+    assert len(rows) == 13  # 5 selection + 7 tier-1 placement + 1 llm placement
 
 
 def test_json_export_hex_encodes_blob_hashes(catalog_config) -> None:
@@ -175,9 +175,9 @@ def test_csv_export_to_file_round_trips_the_llm_row(catalog_config, tmp_path) ->
 def test_stage_filter_narrows_to_placement(catalog_config) -> None:
     config_path, _ = catalog_config
     placement = json.loads(export.run(config_path, fmt="json", stage="placement")[0])
-    disposition = json.loads(export.run(config_path, fmt="json", stage="disposition")[0])
+    selection = json.loads(export.run(config_path, fmt="json", stage="disposition")[0])
     assert len(placement) == 8  # 7 tier-1 + 1 llm
-    assert len(disposition) == 5
+    assert len(selection) == 5
     assert all(r["stage"] == "placement" for r in placement)
 
 
@@ -192,7 +192,7 @@ def test_status_filter_narrows(catalog_config) -> None:
     config_path, _ = catalog_config
     proposed = json.loads(export.run(config_path, fmt="json", status="proposed")[0])
     approved = json.loads(export.run(config_path, fmt="json", status="approved")[0])
-    # The fixture dispositions are 'approved'; Tier-1 placements + the llm row are 'proposed'.
+    # The fixture selections are 'approved'; Tier-1 placements + the llm row are 'proposed'.
     assert all(r["status"] == "proposed" for r in proposed)
     assert all(r["status"] == "approved" for r in approved)
     assert len(proposed) + len(approved) == 13

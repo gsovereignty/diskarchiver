@@ -41,7 +41,7 @@ def run(config_path: str | None, selector: str) -> list[str]:
         objs, byts = decisions.materialize_skips(conn, drive_id)
         events.emit(
             conn,
-            "disposition-reject",
+            "selection-reject",
             slug,
             {
                 "dir": dir_,

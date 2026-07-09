@@ -6,7 +6,7 @@ reads the first N KB of an object's bytes — where ``N = config [classify]
 NEVER pinned as final) — via :func:`diskarchiver.cas.store.cas_object_path`. It
 reads the CAS ONLY: it derives the path from the digest + the destination staging
 root, never from a source path, and opens nothing else (NFR-1/FR-P5/DD-2). The
-disposition stage does NOT call this (metadata-only, DD-2).
+selection stage does NOT call this (metadata-only, DD-2).
 
 A missing destination (FR-I5 index-only mode) or an object not yet in the CAS
 yields an empty excerpt rather than an error — placement then leans on metadata

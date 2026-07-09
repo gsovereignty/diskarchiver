@@ -3,7 +3,7 @@
 Fixture-driven against the deterministic ``m1_catalog`` corpus (no real model, no
 real drive). Ground truth over that corpus, hand-computed:
 
-  * disposition ``keep`` verdicts (no ``skip:*``): ``photo-canon-raw``,
+  * selection ``keep`` verdicts (no ``skip:*``): ``photo-canon-raw``,
     ``quarterly-report``, ``scanned-passport``, ``tm-member-doc`` → 4 keep objects.
   * of those, Tier-1 places: ``photo-canon-raw`` (image_raw → memories/photos) and
     ``quarterly-report`` (docs in finance/ → documents). ``scanned-passport``

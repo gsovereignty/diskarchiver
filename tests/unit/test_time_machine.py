@@ -337,7 +337,7 @@ def test_tm_member_force_kept_even_inside_skip_os_dir(tmp_catalog) -> None:
 
     w = CatalogWriter(tmp_catalog)
     w.start()
-    rules.compose_object_dispositions(tmp_catalog, w, drive, rulepack)
+    rules.compose_object_selections(tmp_catalog, w, drive, rulepack)
     w.close()
     tmp_catalog.commit()
 

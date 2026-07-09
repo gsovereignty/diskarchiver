@@ -3,7 +3,7 @@
 Two blocks, always kept apart:
 
   * the **instruction (system) block** — role, the closed nine-bucket vocabulary
-    (placement) or the FR-C9 disposition vocabulary, the §12.1 taxonomy rendered
+    (placement) or the FR-C9 selection vocabulary, the §12.1 taxonomy rendered
     BYTE-IDENTICALLY from ``config/taxonomy.md``, the D3-04 invariant (sensitive /
     Time Machine objects are pre-decided ``keep`` and never appear), the FR-C4
     output schema, and an exemplar slot (FR-C7). It depends ONLY on the stage,
@@ -33,8 +33,8 @@ from pathlib import Path
 import blake3
 
 from diskarchiver.classify.placement_rules import NINE_BUCKETS
-from diskarchiver.selection.rules import SKIP_REASONS
 from diskarchiver.llm.schema import schema_for, to_json_schema
+from diskarchiver.selection.rules import SKIP_REASONS
 
 #: The shipped FR-C1 taxonomy, anchored at the repo root so the byte-identical
 #: §12.1 block is found regardless of process cwd (mirrors config._DEFAULT_RULE_PACK_DIR).
@@ -89,6 +89,10 @@ def _vocabulary_block(stage: str) -> str:
         buckets = ", ".join(sorted(NINE_BUCKETS))
         return f"Allowed top-level categories (CLOSED, choose exactly one): {buckets}"
     reasons = ", ".join(sorted(SKIP_REASONS))
+    # SANCTIONED LITERAL (quick-260709-k2o): the exact string below is rendered
+    # into the Tier-1 system block that BLAKE3-hashes into prompt_version
+    # (disp-v1). It MUST stay byte-identical — renaming the concept word here
+    # would bump prompt_version and supersede live tree verdicts (FR-C5, T-k2o).
     return (
         "Allowed dispositions: keep, skip. "
         f"Allowed skip_reason values (or null): {reasons}"

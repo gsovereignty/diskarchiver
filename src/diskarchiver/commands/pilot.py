@@ -1,13 +1,13 @@
 """``pilot`` verb — the 1k-object M2 gate run + FR-C7 feedback (03-07).
 
 Runs a labelled slice through the real Tier-2 pipeline and reports the M2 gate
-evidence: the D3-10 asymmetric bars (ZERO unreviewed disposition false-skips,
+evidence: the D3-10 asymmetric bars (ZERO unreviewed selection false-skips,
 ≈90% placement), the two D3-11 confidence thresholds CALIBRATED from the pilot's
 reliability curve, and the NFR-7 full-corpus projection from the measured
 tokens/s. Terminal-first (plain table / ``--json``), following the M0/M1 ethos —
 full HTML review packs are M3 (FR-P2).
 
-The labelled slice is a JSON file of ``{"id", "stage", "gold_disposition" |
+The labelled slice is a JSON file of ``{"id", "stage", "gold_selection" |
 "gold_category"}`` records; its ids match the catalog objects/trees a real run
 classifies. Presentation only — the scoring/calibration/projection arithmetic
 lives in :mod:`diskarchiver.classify.pilot`.
@@ -45,7 +45,7 @@ def _load_labelled(labelled_path: str) -> list[pilot_mod.Labelled]:
             pilot_mod.Labelled(
                 id=str(rec["id"]),
                 stage=str(rec["stage"]),
-                gold_disposition=rec.get("gold_disposition"),
+                gold_selection=rec.get("gold_selection"),
                 gold_category=rec.get("gold_category"),
             )
         )
@@ -63,14 +63,14 @@ def _payload(run: pilot_mod.PilotRun, labelled, corpus_size: int | None) -> dict
         "object_count": run.object_count,
         "scored": len(run.results),
         "tokens_per_sec": run.tokens_per_sec,
-        "disposition_false_skips": score["disposition_false_skips"],
-        "disposition_bar_pass": score["disposition_false_skips"] == 0,
+        "selection_false_skips": score["selection_false_skips"],
+        "selection_bar_pass": score["selection_false_skips"] == 0,
         "placement_total": score["placement_total"],
         "placement_correct": score["placement_correct"],
         "placement_accuracy": score["placement_accuracy"],
         "placement_bar_pass": score["placement_accuracy"]
         >= pilot_mod.PLACEMENT_TARGET_ACCURACY,
-        "disposition_skip_min_confidence": thresholds["disposition_skip_min_confidence"],
+        "selection_skip_min_confidence": thresholds["selection_skip_min_confidence"],
         "placement_min_confidence": thresholds["placement_min_confidence"],
         "projected_wall_clock_hours": projection["projected_wall_clock_hours"],
         "nfr7_ceiling_hours": projection["nfr7_ceiling_hours"],
@@ -88,8 +88,8 @@ def _render(payload: dict) -> list[str]:
         f"(catalog Tier-2 population: {payload['object_count']})."
     )
     lines.append(
-        f"D3-10 disposition bar: {payload['disposition_false_skips']} unreviewed "
-        f"false-skip(s) — {'PASS' if payload['disposition_bar_pass'] else 'FAIL'} "
+        f"D3-10 selection bar: {payload['selection_false_skips']} unreviewed "
+        f"false-skip(s) — {'PASS' if payload['selection_bar_pass'] else 'FAIL'} "
         "(must be ZERO)."
     )
     lines.append(
@@ -100,7 +100,7 @@ def _render(payload: dict) -> list[str]:
     )
     lines.append(
         "D3-11 calibrated thresholds: "
-        f"disposition_skip_min_confidence={payload['disposition_skip_min_confidence']:.2f}, "
+        f"selection_skip_min_confidence={payload['selection_skip_min_confidence']:.2f}, "
         f"placement_min_confidence={payload['placement_min_confidence']:.2f}."
     )
     hours = payload["projected_wall_clock_hours"]

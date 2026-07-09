@@ -47,13 +47,13 @@ CREATE TABLE IF NOT EXISTS objects (
   thumb INTEGER NOT NULL DEFAULT 0       -- thumbnail present in CAS sidecar (FR-S10)
 );
 
--- ── classifications: disposition/placement verdicts (§10, FR-C9/FR-C1) ────────
+-- ── classifications: selection/placement verdicts (§10, FR-C9/FR-C1) ─────────
 CREATE TABLE IF NOT EXISTS classifications (
   hash BLOB NOT NULL REFERENCES objects(hash),
   stage TEXT NOT NULL CHECK (stage IN ('disposition','placement')),  -- FR-C9 / FR-C1
   tier TEXT NOT NULL CHECK (tier IN ('rule','llm','manual')),
   source TEXT NOT NULL,                  -- rule_id | model+prompt_version | user
-  category TEXT NOT NULL,                -- disposition: 'keep' | 'skip:<reason>' (FR-C9);
+  category TEXT NOT NULL,                -- selection stage (stored token 'disposition'): 'keep' | 'skip:<reason>' (FR-C9);
                                          --   placement: taxonomy node
   dest_suggestion TEXT,                  -- placement stage only
   confidence REAL,

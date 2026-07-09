@@ -101,7 +101,7 @@ class MockProvider:
                 "needs_review": False,
             }
         return {
-            "rationale": "mock disposition verdict",
+            "rationale": "mock selection verdict",
             "disposition": "keep",
             "skip_reason": None,
             "confidence": 0.99,

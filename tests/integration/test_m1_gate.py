@@ -15,7 +15,7 @@ correct, and derived from COMMITTED rows.
 * :func:`test_m1_gate_end_to_end` (``benchmark`` — the heaviest fixture run) drives
   the full milestone: ``preflight-dest`` PASSes on a capable destination (and the
   FATAL-EXDEV variant hard-blocks, proving preflight actually gates); all 10 drives
-  are captured with ≥3 running concurrently through the single writer; disposition
+  are captured with ≥3 running concurrently through the single writer; selection
   is composed; ``ingest`` stages exactly the keep set (no skip staged) and advances
   every drive to ``ingested``; and ``dupes`` reports a duplicate factor >1 with
   per-drive factors and novelty. Every clause carries a SPEC §15 assertion message
@@ -46,9 +46,9 @@ from diskarchiver.commands import capture as capture_cmd
 from diskarchiver.commands import dupes as dupes_cmd
 from diskarchiver.commands import ingest as ingest_cmd
 from diskarchiver.commands import preflight_dest
-from diskarchiver.selection import rules as disposition_rules
 from diskarchiver.platform.base import DestinationCapabilities
 from diskarchiver.scan import capture, health
+from diskarchiver.selection import rules as selection_rules
 
 _NOW = "2026-07-07T00:00:00Z"
 
@@ -298,12 +298,12 @@ def test_m1_gate_end_to_end(tmp_catalog, tmp_path, fake_platform, monkeypatch):
     )
     assert peak >= 3, f"SPEC §15: at least 3 capture pipelines must run concurrently (peak={peak})"
 
-    # Compose keep-dominance dispositions per drive; advance to classified + complete.
+    # Compose keep-dominance selections per drive; advance to classified + complete.
     disp_writer = CatalogWriter(tmp_catalog, batch_rows=50, batch_seconds=0.1)
     disp_writer.start()
     try:
         for gd in gen.drives:
-            disposition_rules.compose_object_dispositions(
+            selection_rules.compose_object_selections(
                 tmp_catalog, disp_writer, gd.drive_id, junk_rules
             )
     finally:

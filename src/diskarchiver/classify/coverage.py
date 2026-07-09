@@ -47,7 +47,7 @@ def _hexit(value: object) -> object:
 
 # ── FR-C2: Tier-1 coverage of unique keep objects ─────────────────────────────
 
-# A "keep object" = a distinct hash with a disposition keep verdict and NO skip:*
+# A "keep object" = a distinct hash with a selection keep verdict and NO skip:*
 # row (skips need no placement, so they are outside the coverage denominator).
 _TOTAL_KEEP_SQL = """
 SELECT COUNT(*) FROM (

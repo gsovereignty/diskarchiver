@@ -4,13 +4,13 @@ The pilot is the concrete evidence the M2 gate is judged on. It runs a labelled
 slice through the REAL Tier-2 pipeline (:func:`classify.tier2.run_tier2` — same
 provider, same retry ladder, same keep-default/review routing), then:
 
-  * scores it against the **D3-10 asymmetric bar** — ZERO *unreviewed* disposition
+  * scores it against the **D3-10 asymmetric bar** — ZERO *unreviewed* selection
     false-skips (the G1 non-negotiable; a skip routed to review is SAFE, only an
     accepted wrong skip counts) and ≈90% correct placement bucket (misplacements
     are cheap, recoverable by an FR-P6 migration);
   * builds a confidence **reliability curve** (confidence bin → observed accuracy)
     used to **CALIBRATE** the two D3-11 thresholds — the strict
-    ``disposition_skip_min_confidence`` set to the level where unreviewed
+    ``selection_skip_min_confidence`` set to the level where unreviewed
     false-skips reach zero, and the looser ``placement_min_confidence`` set to the
     knee meeting ≈90% — rather than pinning them up front;
   * projects the full-corpus wall-clock from the pilot's MEASURED tokens/s against
@@ -22,7 +22,7 @@ the end-of-phase human-check (the actual gate artifact).
 
 Scoring operates on :class:`PilotResult` records (what the pipeline DID) joined to
 :class:`Labelled` gold answers, so the pass/fail bars cannot be gamed: a
-review-routed disposition miss is structurally excluded from the false-skip count
+review-routed selection miss is structurally excluded from the false-skip count
 (T-3-04), and placement accuracy is the correct-top-level-bucket fraction.
 """
 
@@ -36,7 +36,7 @@ from diskarchiver.classify import tier2, tree_verdict
 from diskarchiver.llm import estimate as estimate_mod
 
 #: D3-10 placement bar: the target correct-bucket fraction (≈90%). Misplacements
-#: are cheap (FR-P6 migration), so placement is judged looser than disposition.
+#: are cheap (FR-P6 migration), so placement is judged looser than selection.
 PLACEMENT_TARGET_ACCURACY = 0.90
 
 #: Reliability-curve resolution: ten 0.1-wide confidence bins over [0, 1].
@@ -48,13 +48,13 @@ class Labelled:
     """One gold-labelled pilot item.
 
     ``id`` is the hex object hash (placement) or the hex tree_hash / ``tree:<hex>``
-    (disposition). Exactly one of ``gold_disposition`` (``keep``/``skip``) or
+    (selection). Exactly one of ``gold_selection`` (``keep``/``skip``) or
     ``gold_category`` (a top-level bucket) is set, matching ``stage``.
     """
 
     id: str
     stage: str
-    gold_disposition: str | None = None
+    gold_selection: str | None = None
     gold_category: str | None = None
 
 
@@ -63,7 +63,7 @@ class PilotResult:
     """What the pipeline recorded for one object: the verdict + its review routing.
 
     ``category`` is the recorded ``classifications.category`` (``keep`` / ``skip:*``
-    for disposition, a top-level bucket for placement). ``needs_review`` is the
+    for selection, a top-level bucket for placement). ``needs_review`` is the
     pipeline's routing decision — a below-threshold / top-level-only / model-flagged
     verdict — which is what makes a wrong skip SAFE (D3-10).
     """
@@ -99,8 +99,8 @@ def _decode_id(item_id: str) -> bytes:
 def _thresholds(cfg) -> tuple[float, float]:
     classify_cfg = getattr(cfg, "classify", None) or {}
     skip_thr = float(classify_cfg.get(
-        "disposition_skip_min_confidence",
-        tree_verdict.DEFAULT_DISPOSITION_SKIP_MIN_CONFIDENCE,
+        "selection_skip_min_confidence",
+        tree_verdict.DEFAULT_SELECTION_SKIP_MIN_CONFIDENCE,
     ))
     place_thr = float(classify_cfg.get(
         "placement_min_confidence", tier2.DEFAULT_PLACEMENT_MIN_CONFIDENCE
@@ -120,7 +120,7 @@ def _collect_results(conn, labelled: Sequence[Labelled], cfg) -> list[PilotResul
 
     ``needs_review`` is derived exactly as the Tier-2 writer encodes it (03-05):
     a placement at the top-level bucket only (no ``/`` in ``dest_suggestion``) or
-    below the placement threshold; a disposition kept below the strict skip
+    below the placement threshold; a selection kept below the strict skip
     threshold. Recorded ``skip:*`` rows are accepted (never needs_review).
     """
     skip_thr, place_thr = _thresholds(cfg)
@@ -201,7 +201,7 @@ def _is_correct(result: PilotResult, gold: Labelled) -> bool:
     if result.stage == "placement":
         return result.category == gold.gold_category
     recorded = "skip" if (result.category or "").startswith("skip") else "keep"
-    return recorded == gold.gold_disposition
+    return recorded == gold.gold_selection
 
 
 def _is_false_skip(result: PilotResult, gold: Labelled) -> bool:
@@ -209,7 +209,7 @@ def _is_false_skip(result: PilotResult, gold: Labelled) -> bool:
     if result.stage != "disposition":
         return False
     recorded_skip = bool(result.category) and result.category.startswith("skip")
-    return recorded_skip and gold.gold_disposition == "keep" and not result.needs_review
+    return recorded_skip and gold.gold_selection == "keep" and not result.needs_review
 
 
 def score_pilot(
@@ -217,7 +217,7 @@ def score_pilot(
 ) -> dict:
     """Score ``results`` against their gold ``labels`` (D3-10 bars + reliability curve).
 
-    Returns ``disposition_false_skips`` (unreviewed wrong skips — the count that
+    Returns ``selection_false_skips`` (unreviewed wrong skips — the count that
     MUST be zero to pass), ``placement_total`` / ``placement_correct`` /
     ``placement_accuracy`` (the ≈90% bar), and ``reliability`` — a list of
     confidence bins each carrying ``count``/``correct``/``accuracy`` plus the
@@ -236,7 +236,7 @@ def score_pilot(
         for i in range(_N_BINS)
     ]
 
-    disposition_false_skips = 0
+    selection_false_skips = 0
     placement_total = 0
     placement_correct = 0
 
@@ -247,7 +247,7 @@ def score_pilot(
         correct = _is_correct(result, gold)
         false_skip = _is_false_skip(result, gold)
         if false_skip:
-            disposition_false_skips += 1
+            selection_false_skips += 1
         if result.stage == "placement":
             placement_total += 1
             if correct:
@@ -268,7 +268,7 @@ def score_pilot(
         b["accuracy"] = (b["correct"] / b["count"]) if b["count"] else None
 
     return {
-        "disposition_false_skips": disposition_false_skips,
+        "selection_false_skips": selection_false_skips,
         "placement_total": placement_total,
         "placement_correct": placement_correct,
         "placement_accuracy": (placement_correct / placement_total)
@@ -281,7 +281,7 @@ def score_pilot(
 def calibrate_thresholds(reliability: Sequence[dict]) -> dict:
     """Derive the two D3-11 thresholds from the reliability curve (never pinned).
 
-    * ``disposition_skip_min_confidence`` = the level at/above which NO unreviewed
+    * ``selection_skip_min_confidence`` = the level at/above which NO unreviewed
       false-skip is accepted — the ``hi`` of the highest bin still holding a
       false-skip (``0.0`` when the pilot produced none). A skip is only accepted at
       or above this confidence, guaranteeing the D3-10 zero-false-skip bar.
@@ -290,7 +290,7 @@ def calibrate_thresholds(reliability: Sequence[dict]) -> dict:
       (``1.0`` when no operating point reaches it).
     """
     false_skip_bins = [b for b in reliability if b.get("false_skips", 0) > 0]
-    disposition_skip_min_confidence = (
+    selection_skip_min_confidence = (
         max(b["hi"] for b in false_skip_bins) if false_skip_bins else 0.0
     )
 
@@ -307,7 +307,7 @@ def calibrate_thresholds(reliability: Sequence[dict]) -> dict:
             break
 
     return {
-        "disposition_skip_min_confidence": disposition_skip_min_confidence,
+        "selection_skip_min_confidence": selection_skip_min_confidence,
         "placement_min_confidence": placement_min_confidence,
     }
 

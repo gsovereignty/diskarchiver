@@ -1,4 +1,4 @@
-"""Unit tests for the Tier-1 disposition rules (Plan 02-04, FR-C9).
+"""Unit tests for the Tier-1 selection rules (Plan 02-04, FR-C9).
 
 Task 2 covers the pure surface: the exact v1 reason vocabulary, the ``skip()``
 guard (no un-vocabularied category can reach the catalog, T-02-04-05), the
@@ -151,7 +151,7 @@ def _backup_markers(conn: sqlite3.Connection, drive: int, scan: int) -> None:
 def _compose(conn: sqlite3.Connection, drive: int, rp: dict) -> int:
     w = CatalogWriter(conn)
     w.start()
-    n = rules.compose_object_dispositions(conn, w, drive, rp)
+    n = rules.compose_object_selections(conn, w, drive, rp)
     w.close()
     conn.commit()
     return n
@@ -163,7 +163,7 @@ def _disp(conn: sqlite3.Connection, h: bytes) -> tuple[str, str]:
         "WHERE hash=? AND stage='disposition' AND tier='rule'",
         (h,),
     ).fetchone()
-    assert row is not None, "no disposition row for object"
+    assert row is not None, "no selection row for object"
     return row[0], row[1]
 
 
@@ -258,7 +258,7 @@ def test_compose_is_idempotent(tmp_catalog, rulepack) -> None:
     assert count == 1
 
 
-def test_every_object_gets_exactly_one_disposition_row(tmp_catalog, rulepack) -> None:
+def test_every_object_gets_exactly_one_selection_row(tmp_catalog, rulepack) -> None:
     drive, scan = _seed_drive(tmp_catalog)
     _backup_markers(tmp_catalog, drive, scan)
     _add(tmp_catalog, drive, scan, "docs/keep.txt", b"\x20" * 32)

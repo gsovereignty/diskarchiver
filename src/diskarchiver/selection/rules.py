@@ -1,4 +1,4 @@
-"""Tier-1 disposition rules — FR-C9 vocabulary, directory verdicts, keep-dominance.
+"""Tier-1 selection rules — FR-C9 vocabulary, directory verdicts, keep-dominance.
 
 This module is the G1-critical decision surface. A wrong skip permanently loses
 user data at drive retirement, so the design errs toward keep everywhere:
@@ -9,15 +9,15 @@ user data at drive retirement, so the design errs toward keep everywhere:
   * :func:`classify_directory` is the pure directory-granularity classifier
     (D2-01): backup-tree OS/cache patterns (only inside a confirmed tree),
     else skip:empty for empty dirs, else keep (D2-03 default-keep);
-  * :func:`compose_object_dispositions` composes directory/sighting verdicts up
-    to one disposition per unique object by **keep-dominance** (D2-02) — one
+  * :func:`compose_object_selections` composes directory/sighting verdicts up
+    to one selection per unique object by **keep-dominance** (D2-02) — one
     keep sighting keeps the object; a skip must hold for every sighting — with
     the two absolute file-level rescue overrides applied in SQL: sensitive
     objects (``objects.sensitive=1``, FR-S11) and Time Machine members
     (``tree_instances.kind='backup:time-machine'``, FR-C10) are always kept.
 
 Everything is pure / catalog-only: no OS calls, no source reads. The only
-DB-touching code (:func:`compose_object_dispositions`) writes exclusively through
+DB-touching code (:func:`compose_object_selections`) writes exclusively through
 the single :class:`~diskarchiver.catalog.writer.CatalogWriter` with parameterized
 SQL (ASVS V5); the keep-dominance query is a static module constant.
 """
@@ -32,7 +32,7 @@ from diskarchiver import events
 from diskarchiver.catalog.writer import CatalogWriter
 from diskarchiver.selection import junk
 
-#: The keep disposition category (FR-C9).
+#: The keep selection category (FR-C9).
 KEEP = "keep"
 
 #: FR-C9 v1 skip-reason vocabulary (SPEC §8.5). application/installer exist in the
@@ -52,7 +52,7 @@ def skip(reason: str) -> str:
     an invented reason can never reach ``classifications.category`` (T-02-04-05).
     """
     if reason not in SKIP_REASONS:
-        raise ValueError("unknown disposition skip reason: " + repr(reason))
+        raise ValueError("unknown selection skip reason: " + repr(reason))
     return "skip:" + reason
 
 
@@ -228,7 +228,7 @@ _CLASSIFICATION_UPSERT_SQL = (
     "category=excluded.category, status='proposed', created_at=excluded.created_at"
 )
 
-_DISPOSITION_DELETE_SQL = (
+_SELECTION_DELETE_SQL = (
     "DELETE FROM classifications WHERE hash=? AND stage='disposition' AND tier='rule'"
 )
 
@@ -283,13 +283,13 @@ def _resolve_backup(dir_path: str, qualifying_roots: list[str]) -> tuple[bool, s
     return False, dir_path
 
 
-def compose_object_dispositions(
+def compose_object_selections(
     conn: sqlite3.Connection,
     writer: CatalogWriter,
     drive_id: int,
     rulepack: dict,
 ) -> int:
-    """Compose one keep-dominance disposition per object sighted on ``drive_id``.
+    """Compose one keep-dominance selection per object sighted on ``drive_id``.
 
     Runs entirely on committed catalog rows — no source read, no OS call. Reads
     the drive's objects plus, because keep-dominance is GLOBAL (D2-02), every
@@ -330,7 +330,7 @@ def compose_object_dispositions(
         ).fetchall()
     ]
     if not target_hashes:
-        events.emit(conn, "disposition-compose", str(drive_id), {"objects": 0})
+        events.emit(conn, "selection-compose", str(drive_id), {"objects": 0})
         return 0
     conn.executemany(
         "INSERT OR IGNORE INTO drive_hashes(hash) VALUES(?)",
@@ -423,16 +423,16 @@ def compose_object_dispositions(
         class_rows.append((h, source, category, created_at))
 
     # Audit event first (writer still idle → no conn race), then submit the
-    # mutating writes: DELETE stale disposition-rule rows (a changed verdict must
+    # mutating writes: DELETE stale selection-rule rows (a changed verdict must
     # not accrete a second row) before the upsert. The writer preserves submission
     # order within a flush, so DELETE lands before INSERT.
     events.emit(
         conn,
-        "disposition-compose",
+        "selection-compose",
         str(drive_id),
         {"objects": len(class_rows), "keeps": keeps, "skips": skips},
     )
     hashes = [row[0] for row in class_rows]
-    writer.submit(_DISPOSITION_DELETE_SQL, [(h,) for h in hashes])
+    writer.submit(_SELECTION_DELETE_SQL, [(h,) for h in hashes])
     writer.submit(_CLASSIFICATION_UPSERT_SQL, class_rows)
     return len(class_rows)

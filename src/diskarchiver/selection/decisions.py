@@ -4,7 +4,7 @@ This is the G1-critical human-decision surface. Each verdict at a directory node
 (``approve-skip`` / ``reject-keep`` / ``defer``) is recorded in ``dir_decisions``
 and cascades to that node's subtree; a more-specific (longer-prefix) child verdict
 overrides its parent (most-specific-path-wins, D2-18). Approved skips are then
-materialized into ``classifications`` as ``approved`` disposition rows — exactly
+materialized into ``classifications`` as ``approved`` selection rows — exactly
 the surface ``v_unaccounted`` cites when a drive is retired (FR-V3, §8.6.1).
 
 Two absolute overrides (D2-04) hold no matter what a directory verdict says:
@@ -14,7 +14,7 @@ approved skip. Missing a skip only ever keeps more — the G1-safe direction.
 
 Purity: :func:`resolve_verdict` is a pure function over injected rows (no DB), so
 the cascade/child-override logic is unit-testable in isolation, mirroring the
-pure-classifier style of ``scan/signals.py`` and ``disposition/rules.py``. All SQL
+pure-classifier style of ``scan/signals.py`` and ``selection/rules.py``. All SQL
 in the DB-touching helpers is parameterized (ASVS V5 / T-02-10-05) — drive_id,
 dir, hash and reason are never string-interpolated.
 """

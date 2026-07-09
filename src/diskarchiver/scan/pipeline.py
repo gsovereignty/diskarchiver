@@ -127,7 +127,7 @@ def scan_drive(
     file whose walk path matches is NEVER opened, hashed or sniffed: it still gets
     a durable ``files`` row (``hash`` NULL, ``excluded_reason`` = the matcher's
     reason) so it stays fully accounted for (G1 — exclusion is an explicit,
-    audited disposition, never a silent drop), and ``ScanStats.excluded`` counts
+    audited selection, never a silent drop), and ``ScanStats.excluded`` counts
     it. Exclusion is checked only for not-yet-done regular files (after the resume
     fast-path) and never converts a walk-error entry into an exclusion.
 

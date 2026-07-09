@@ -15,6 +15,6 @@
 --     and gets a durable files row — hash NULL, excluded_reason set — so each
 --     regular-file row partitions cleanly into exactly one of {hashed / errored /
 --     excluded}, which is what makes the completeness balance machine-checkable.
---     Exclusion is a first-class audited disposition, never a silent drop.
+--     Exclusion is a first-class audited selection, never a silent drop.
 
 ALTER TABLE files ADD COLUMN excluded_reason TEXT;

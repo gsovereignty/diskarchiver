@@ -20,10 +20,10 @@ from pathlib import Path
 
 from diskarchiver.catalog import db, migrations
 from diskarchiver.catalog.writer import CatalogWriter
-from diskarchiver.selection import timemachine
 from diskarchiver.platform.base import TimeMachineSnapshot
 from diskarchiver.scan import walk
 from diskarchiver.scan.walk import FLAG_HARDLINK_DUP
+from diskarchiver.selection import timemachine
 
 _NOW = "2020-01-01T00:00:00Z"
 

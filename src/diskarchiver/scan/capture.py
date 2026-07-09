@@ -1,4 +1,4 @@
-"""The fused scan+hash+tee+disposition per-drive pipeline (§11.2.4, D2-10/D2-12).
+"""The fused scan+hash+tee+selection per-drive pipeline (§11.2.4, D2-10/D2-12).
 
 ``capture_drive`` is a NEW sibling to :func:`diskarchiver.scan.pipeline.scan_drive`
 (D2-11 — ``scan_drive`` is never modified). It walks one drive read-only in the
@@ -28,7 +28,7 @@ Absolute D2-04 rescues force a tee even for a file that matched a skip rule: a
 sensitive hit (02-06) or a Time Machine member (02-07) is ALWAYS staged so a
 buried wallet or a protected backup member can never be lost. Directory-granularity
 skips (backup-tree / os / cache / empty, 02-04) are resolved GLOBALLY after the
-walk by ``disposition.rules.compose_object_dispositions`` and reclaimed by the
+walk by ``selection.rules.compose_object_selections`` and reclaimed by the
 02-09 teed-then-skipped auto-clean — capture broadly tees anything not matching a
 file-level skip (G1: teeing more is always safe; the cleanup reclaims).
 
@@ -122,7 +122,7 @@ def _is_time_machine_member(path: str) -> bool:
 
     A member of an HFS+ Time Machine store lives under a ``Backups.backupdb/``
     directory. The full protected ``tree_instances`` recording is done post-walk
-    by :func:`disposition.timemachine.detect_time_machine`; this is only the
+    by :func:`selection.timemachine.detect_time_machine`; this is only the
     single-read tee-eligibility rescue signal.
     """
     return "Backups.backupdb/" in (path.replace("\\", "/") + "/")
@@ -305,7 +305,7 @@ def capture_drive(
 
                     flags = sensitive_mod.apply_force_keep(flags)
 
-                # Object row on first sight (both modes so dedup/disposition see it).
+                # Object row on first sight (both modes so dedup/selection see it).
                 writer.submit(
                     OBJECT_INSERT_SQL, [(digest, entry.size, 1 if sensitive else 0)]
                 )

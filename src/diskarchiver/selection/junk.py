@@ -32,7 +32,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from fnmatch import fnmatch
 
-#: The single junk disposition reason this engine emits (file-level, D2-05).
+#: The single junk selection reason this engine emits (file-level, D2-05).
 JUNK = "junk"
 
 

@@ -1,4 +1,4 @@
-"""Tier-1 disposition engine (M1, FR-C9 / FR-S6).
+"""Tier-1 selection engine (M1, FR-C9 / FR-S6).
 
 The deterministic, directory-granularity keep/skip decision layer that runs
 after indexing. Pure / catalog-only: no OS calls, no source reads.
