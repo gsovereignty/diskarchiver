@@ -105,7 +105,15 @@ def appledouble_verdict(name: str, sibling_names: Iterable[str]) -> str | None:
     paired = name[2:]
     if not paired:
         return None
-    return JUNK if paired in set(sibling_names) else None
+    # Membership only — no need to materialize a fresh set when the caller already
+    # passes one (the per-directory sibling set, hoisted in compose): O(1) then,
+    # O(n) for a bare list, identical result either way.
+    siblings = (
+        sibling_names
+        if isinstance(sibling_names, (set, frozenset, dict))
+        else set(sibling_names)
+    )
+    return JUNK if paired in siblings else None
 
 
 def _marker_present(marker: str, observed: set[str]) -> bool:

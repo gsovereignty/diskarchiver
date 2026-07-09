@@ -273,3 +273,44 @@ def test_every_object_gets_exactly_one_disposition_row(tmp_catalog, rulepack) ->
     ).fetchone()
     assert n == distinct
     assert rows == distinct  # exactly one row per object, all covered (SC1)
+
+
+def test_compose_large_flat_directory_is_linear(tmp_catalog, rulepack) -> None:
+    """Perf guard: a directory with thousands of files composes in well under a
+    second. The directory verdict (classify_directory) is memoized per directory,
+    so cost is O(files), not O(files²). Pre-fix this path took minutes of CPU on the
+    ADATA corpus's ~20k-file directories (killed at 44 min). Regression = O(n²) back.
+    """
+    import time
+
+    drive, scan = _seed_drive(tmp_catalog)
+    n_files = 3000
+    files_rows = []
+    objects_rows = []
+    for i in range(n_files):
+        h = i.to_bytes(4, "big") + b"\x00" * 28  # distinct object per file
+        files_rows.append((drive, scan, scan, f"Photos/2014/IMG_{i:05d}.jpg", 10, _NOW, h, None))
+        objects_rows.append((h, 10))
+    tmp_catalog.executemany(
+        "INSERT INTO files (drive_id, first_scan_id, scan_id, path, size, mtime, hash, "
+        "tree_instance_id) VALUES (?,?,?,?,?,?,?,?)",
+        files_rows,
+    )
+    tmp_catalog.executemany(
+        "INSERT OR IGNORE INTO objects (hash, size, state) VALUES (?,?, 'pending')",
+        objects_rows,
+    )
+    tmp_catalog.commit()
+
+    start = time.perf_counter()
+    n = _compose(tmp_catalog, drive, rulepack)
+    elapsed = time.perf_counter() - start
+
+    assert n == n_files, f"expected {n_files} objects classified, got {n}"
+    assert elapsed < 2.0, (
+        f"compose of {n_files} files took {elapsed:.2f}s — O(n²) regression? "
+        "(post-fix this is milliseconds; pre-fix ~20k-file dirs took minutes)"
+    )
+    # These are user photos with no junk/backup markers → all keep (D2-03).
+    cat, _ = _disp(tmp_catalog, (0).to_bytes(4, "big") + b"\x00" * 28)
+    assert cat == "keep"

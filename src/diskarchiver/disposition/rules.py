@@ -25,6 +25,7 @@ SQL (ASVS V5); the keep-dominance query is a static module constant.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from diskarchiver import events
@@ -99,7 +100,7 @@ def _join(dir_rel_path: str, name: str) -> str:
 
 def classify_directory(
     dir_rel_path: str,
-    dir_file_names: list[str],
+    dir_file_names: Iterable[str],
     is_in_backup_tree: bool,
     rulepack: dict,
 ) -> DirVerdict:
@@ -150,14 +151,34 @@ def sighting_verdict(
     records which rule fired (junk rows get a ``rule:junk*`` source so the Gate-1
     manifest, 02-10, can hide them).
     """
+    dv = classify_directory(dir_rel_path, dir_file_names, is_in_backup_tree, rulepack)
+    return sighting_verdict_with_dir(name, dir_rel_path, dir_file_names, dv, rulepack)
+
+
+def sighting_verdict_with_dir(
+    name: str,
+    dir_rel_path: str,
+    dir_file_names: Iterable[str],
+    dir_verdict: DirVerdict,
+    rulepack: dict,
+) -> SightingVerdict:
+    """Per-sighting resolution given an ALREADY-COMPUTED directory verdict.
+
+    Identical logic to :func:`sighting_verdict`, but the caller supplies
+    ``dir_verdict`` (the pure-per-directory :func:`classify_directory` result) so it
+    is computed ONCE per directory rather than once per member file — the O(D²)→O(D)
+    fix for large flat directories (see compose loop). ``dir_file_names`` is only
+    consulted by the AppleDouble sibling rule; pass the directory's sibling *set* for
+    O(1) membership. The file-level junk auto-filter (junk_always, AppleDouble) still
+    runs per name, so a junk file inside a KEPT directory is still skipped invisibly.
+    """
     if junk.match_junk_always(name, _join(dir_rel_path, name), rulepack) is not None:
         return SightingVerdict(skip("junk"), "rule:junk")
     if junk.appledouble_verdict(name, dir_file_names) is not None:
         return SightingVerdict(skip("junk"), "rule:junk:appledouble")
-    dv = classify_directory(dir_rel_path, dir_file_names, is_in_backup_tree, rulepack)
-    if dv.verdict == KEEP:
-        return SightingVerdict(KEEP, dv.rule_id or "rule:default-keep")
-    return SightingVerdict(dv.verdict, dv.rule_id or "rule:unknown")
+    if dir_verdict.verdict == KEEP:
+        return SightingVerdict(KEEP, dir_verdict.rule_id or "rule:default-keep")
+    return SightingVerdict(dir_verdict.verdict, dir_verdict.rule_id or "rule:unknown")
 
 
 # ── keep-dominance object-verdict composition (D2-02, FR-C9) ───────────────────
@@ -348,15 +369,30 @@ def compose_object_dispositions(
         drv: _backup_qualifying_roots(paths, markers) for drv, paths in drive_paths.items()
     }
 
+    # Per-directory memo (the O(D²)→O(D) fix): the backup resolution and the
+    # directory verdict (classify_directory) are pure functions of the directory,
+    # not the individual file, so they are computed ONCE per (drive, parent) and
+    # reused for every member sighting. Previously both — plus a fresh name-list
+    # build — ran per file, making a D-file directory cost ~D² (killed a 20k-file
+    # dir at 44 min CPU). Only the genuinely per-name junk/AppleDouble filter stays
+    # in the loop. Verdicts are identical to the per-file path (same computation).
     verdict_rows: list[tuple] = []
+    dir_memo: dict[tuple[int, str], tuple[str, set[str], DirVerdict]] = {}
     for drv, fid, path, h, _size, _tid in sightings:
         if h not in target_set:
             continue  # non-target sightings only supply context
         parent, name = _parent_and_name(path)
-        in_backup, rel = _resolve_backup(parent, backup_roots[drv])
-        names = list(dir_files[(drv, parent)])
-        dir_rel = rel if in_backup else parent
-        sv = sighting_verdict(name, dir_rel, names, in_backup, rulepack)
+        memo_key = (drv, parent)
+        cached = dir_memo.get(memo_key)
+        if cached is None:
+            in_backup, rel = _resolve_backup(parent, backup_roots[drv])
+            sibling_set = dir_files[memo_key]  # already a set (see dir_files build)
+            dir_rel = rel if in_backup else parent
+            dir_verdict = classify_directory(dir_rel, sibling_set, in_backup, rulepack)
+            cached = (dir_rel, sibling_set, dir_verdict)
+            dir_memo[memo_key] = cached
+        dir_rel, sibling_set, dir_verdict = cached
+        sv = sighting_verdict_with_dir(name, dir_rel, sibling_set, dir_verdict, rulepack)
         verdict_rows.append((fid, h, sv.verdict, sv.rule_id))
 
     conn.executemany(
