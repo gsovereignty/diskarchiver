@@ -120,7 +120,7 @@ be able to read the archive without any custom tooling surviving.
    USB disks + DVDs)     │  diskarchiver CLI                                │
       │  │  │            │   ├─ scan: walk + hash + extract  ── per drive,  │
       ├──┼──┼────────────┼──►│         pipelines run concurrently (§11.1)   │
-      │  │  │            │   ├─ classify: disposition keep/skip (FR-C9),    │
+      │  │  │            │   ├─ classify: selection keep/skip (FR-C9),    │
       │  │  │            │   │   then placement — rules tier + local LLM    │
       │  │  │            │   ├─ ingest: stage keep-objects ─────────────────┼──► destination (mounted dir,
       │  │  │            │   ├─ plan/review/apply: materialize archive      │     chosen at runtime; one filesystem)
@@ -137,8 +137,8 @@ Components:
 |---|---|---|
 | C1 | **Catalog** (SQLite) | Source of truth: drives, scans, files, objects, classifications, plans, copies, exclusions, events |
 | C2 | **Scanner** | Drive identity, drive-health monitoring (FR-D5), filesystem walk, hashing, metadata/EXIF extraction, sensitive-material detection (FR-S11), error capture |
-| C3 | **Ingester** | Disposition-gated copy of keep-classified content into the staging CAS — separate pass after scan+classify, same attach session (DD-2), fused with the scan read where safe (§11.2) |
-| C4 | **Classifier** | Two stages — disposition keep/skip (FR-C9), then placement; Tier-1 deterministic rules; Tier-2 local-LLM batches; taxonomy management |
+| C3 | **Ingester** | Selection-gated copy of keep-classified content into the staging CAS — separate pass after scan+classify, same attach session (DD-2), fused with the scan read where safe (§11.2) |
+| C4 | **Classifier** | Two stages — selection keep/skip (FR-C9), then placement; Tier-1 deterministic rules; Tier-2 local-LLM batches; taxonomy management |
 | C5 | **Planner/Applier** | Move-plan generation, human review artifacts, archive materialization by rename (FR-P3), metadata restoration (FR-P7), hash verification |
 | C6 | **Verifier** | Archive re-verification; per-drive retirement proofs; reports |
 | C7 | **Photo endpoint** | *Optional:* Immich (external system) over `archive/memories`; near-dup review, faces, places |
@@ -150,9 +150,9 @@ Components:
   backed up, ideal query surface for both SQL and LLM tooling. WAL mode; the catalog lives on
   the workstation SSD during the project and is snapshot-copied nightly to the destination
   (FR-I6).
-- **DD-2 — Single-session, disposition-gated ingest.** `scan` hashes and
+- **DD-2 — Single-session, selection-gated ingest.** `scan` hashes and
   indexes every file but stages nothing by default. While the drive is still attached, the
-  disposition stage (FR-C9) — Tier-1 rules plus a Tier-2 LLM pass over metadata signals only
+  selection stage (FR-C9) — Tier-1 rules plus a Tier-2 LLM pass over metadata signals only
   (paths, sizes, MIME, EXIF; no content reads needed) — decides keep vs skip, and `ingest`
   then copies only keep objects into the staging CAS. One attach session still suffices (G2):
   scan → classify → approve skips (§8.6.1) → ingest run back-to-back while attached.
@@ -180,10 +180,10 @@ Components:
   MIME, EXIF presence, path patterns, junk lists, sensitive-material patterns FR-S11)
   classify the bulk for free; Tier-2 sends only ambiguous *unique* objects to the local LLM,
   batched, using signals already captured in the catalog + bounded content excerpts from
-  staging. Classification runs in two **stages**: *disposition* (keep/skip — is this worth
+  staging. Classification runs in two **stages**: *selection* (keep/skip — is this worth
   copying at all, FR-C9) and *placement* (taxonomy category + destination path for kept
   objects); both stages use the same two-tier machinery. Content excerpts are available to
-  the placement stage only — disposition runs pre-ingest from metadata (DD-2).
+  the placement stage only — selection runs pre-ingest from metadata (DD-2).
 - **DD-7 — Plans are data.** Classification and file-placement decisions are rows with
   status (`proposed → approved/modified/rejected`), never direct side effects. `apply` only
   executes approved rows and is idempotent/resumable. The INGEST watcher (C8) uses the same
@@ -204,7 +204,7 @@ Components:
   is set on the destination where the filesystem supports it and is *always* preserved
   authoritatively in the catalog (FR-P7). Provenance/metadata lives in the catalog and
   exported manifests, never in FS-specific mechanisms like xattrs.
-- **DD-10 — Multi-volume parallelism.** Every per-drive stage (scan, disposition, ingest,
+- **DD-10 — Multi-volume parallelism.** Every per-drive stage (scan, selection, ingest,
   verify-drive) is an independent pipeline; N attached volumes run N concurrent pipelines
   sharing a global hash pool, a bounded destination-write pool, and a single batched catalog
   writer (§11.1). Global stages (placement classification, plan, apply, watch, verify-archive)
@@ -317,7 +317,7 @@ traceability matrix (§16), gotchas (§17), and open questions (§18).
 - **FR-S6 [M]** Junk/system noise filter (`.DS_Store`, `.Spotlight-V100/`, `.Trashes`,
   `Thumbs.db`, `desktop.ini`, `$RECYCLE.BIN/`, `System Volume Information/`, AppleDouble
   `._*` where the pair-file exists, empty files): still *catalogued* (completeness, G1) but
-  auto-classified disposition `skip:junk` by Tier-1 (FR-C9), hence never ingested. Filter list is
+  auto-classified selection `skip:junk` by Tier-1 (FR-C9), hence never ingested. Filter list is
   user-editable config, versioned in the catalog (v0 seed: `config/junk.yaml`, including the
   AppleDouble sibling rule and backup-tree-scoped patterns per G-11).
 - **FR-S7 [M]** macOS bundle detection (`.photoslibrary`, `.aplibrary`, `.app`, `.sparsebundle`,
@@ -344,7 +344,7 @@ traceability matrix (§16), gotchas (§17), and open questions (§18).
   `private-keys-v1.d/`), SSH keys (`id_rsa`, `id_ed25519`), browser/password-manager vaults
   (KeePass `.kdbx`, 1Password exports), macOS keychains (`.keychain-db`), certificates with
   keys (`.p12`, `.pfx`, `.pem` containing keys), `.env`/credential files with high-entropy
-  secrets. **Sensitive always wins:** a sensitive flag forces disposition `keep` (overriding
+  secrets. **Sensitive always wins:** a sensitive flag forces selection `keep` (overriding
   any junk/os/application skip) and forces placement into the dedicated `sensitive/`
   taxonomy root (§12.1) — the files need no special software treatment beyond that; the
   user decides later what to do with them. Detection hits are itemized in review reports.
@@ -352,20 +352,20 @@ traceability matrix (§16), gotchas (§17), and open questions (§18).
   HFS+ era `Backups.backupdb/<machine>/<snapshot>/` structures and APFS Time Machine backup
   volumes/snapshot layouts — and record them as protected tree instances
   (`tree_instances.kind = 'backup:time-machine'`, one instance per machine+snapshot).
-  These trees are exempt from disposition skipping in their entirety (FR-C10).
+  These trees are exempt from selection skipping in their entirety (FR-C10).
 
 #### 8.3 Ingest / staging CAS (FR-I)
 
-- **FR-I1 [M]** `ingest <slug>` runs as a separate pass after scan + disposition
-  classification, normally in the same attach session (DD-2). Every disposition-`keep`
+- **FR-I1 [M]** `ingest <slug>` runs as a separate pass after scan + selection
+  classification, normally in the same attach session (DD-2). Every selection-`keep`
   object sighted on the drive whose catalog state is `pending` (not yet staged **and not
   already archived** — §11.2) is copied to `staging/objects/<b3:0-2>/<b3-hex>` at the
   destination; the write is fsynced, then re-hashed from the destination before the catalog
   marks the object `staged` (write-path verification, distinct from FR-V2's later
   re-verification). Ingest requires every unique object on the drive to have a resolved
-  disposition (FR-C9) and presents the drive's skip manifest for approval before copying
+  selection (FR-C9) and presents the drive's skip manifest for approval before copying
   begins (§8.6.1).
-- **FR-I2 [M]** Ingest covers exactly the keep set: every disposition-`keep` unique object
+- **FR-I2 [M]** Ingest covers exactly the keep set: every selection-`keep` unique object
   sighted on a drive must be `staged` or `archived` before the drive can advance to
   `ingested`; `skip` objects are catalogued, never staged.
 - **FR-I3 [M]** Content leaves the CAS only by `apply`'s verified rename into the archive
@@ -426,12 +426,14 @@ traceability matrix (§16), gotchas (§17), and open questions (§18).
   local endpoint) over *unique objects only*, using catalog signals — all provenance paths
   (FR-Q4), size, MIME, EXIF summary, container membership — plus, at placement stage,
   bounded content excerpts read from the CAS (first N KB of text; thumbnails if FR-S10).
-  Disposition-stage Tier-2 uses metadata signals only — content is not yet staged (DD-2).
-- **FR-C4 [M]** LLM outputs are structured, per stage — disposition:
-  `{disposition: keep|skip, skip_reason, confidence, rationale, needs_review}`; placement:
+  Selection-stage Tier-2 uses metadata signals only — content is not yet staged (DD-2).
+- **FR-C4 [M]** LLM outputs are structured, per stage — selection:
+  `{selection: keep|skip, skip_reason, confidence, rationale, needs_review}`; placement:
   `{category, dest_path_suggestion, confidence, rationale, needs_review}`. Below a
   confidence threshold ⇒ review queue, never silent placement — and never a silent skip:
-  low-confidence dispositions default to `keep` pending review (§8.6.1).
+  low-confidence selections default to `keep` pending review (§8.6.1).
+  NOTE: the on-wire JSON key remains `disposition` to keep prompt_version/input_digest
+  stable (FR-C5); renamed to `selection` in docs only pending a future migration.
 - **FR-C5 [M]** Every classification row records `tier`, `rule_id|model+prompt_version`,
   `input_digest` (what the model saw), timestamp — full auditability and re-run idempotency.
 - **FR-C6 [S]** Vision-assisted classification for unlabelled images (no EXIF, scanner
@@ -443,24 +445,24 @@ traceability matrix (§16), gotchas (§17), and open questions (§18).
 - **FR-C8 [C]** Run estimator: before a Tier-2 run, print object count, token estimate, and
   projected wall-clock on the configured local model (measured tokens/s); hard cap per run
   by max objects and max hours (G-21, OR-6).
-- **FR-C9 [M]** **Disposition stage — what to copy, decided after indexing.** Every
-  unique object (or tree instance, §12.4) receives a disposition before ingest: `keep` or
+- **FR-C9 [M]** **Selection stage — what to copy, decided after indexing.** Every
+  unique object (or tree instance, §12.4) receives a selection before ingest: `keep` or
   `skip:<reason>`, reasons v1: `os` (OS/system trees), `application` (installed programs and
   their executable payloads), `cache`, `installer` (downloadable installers, disk images of
   software), `junk` (FR-S6 noise), `empty`. **Application *data* is `keep`** — user
   profiles, save files, mail stores, documents nested inside machine-backup trees; the
-  LLM's central disposition task is separating OS/app scaffolding from user data buried
+  LLM's central selection task is separating OS/app scaffolding from user data buried
   inside *ad-hoc* machine backups (G-11). Tier-1 path/system-tree rules decide the bulk;
-  Tier-2 judges ambiguous directories and trees from metadata only. Disposition is
+  Tier-2 judges ambiguous directories and trees from metadata only. Selection is
   per-object across all sightings and **keep dominates**: one keep-worthy sighting keeps the
   object; a skip verdict must hold for every sighting. Two absolute overrides: sensitive
   objects are always `keep` (FR-S11), and members of Time Machine trees are always `keep`
   (FR-C10). Skips become retirement-relevant only once approved (§8.6.1); unresolved or
-  low-confidence dispositions default to `keep`.
+  low-confidence selections default to `keep`.
 - **FR-C10 [M]** **Time Machine backups are retained losslessly — every file version kept,
-  every snapshot reconstructible.** Disposition rules (including `skip:os` /
+  every snapshot reconstructible.** Selection rules (including `skip:os` /
   `skip:application`) never apply inside a detected Time Machine tree (FR-S12); every
-  member of every snapshot is disposition `keep`. Materialization **folds** the snapshot
+  member of every snapshot is selection `keep`. Materialization **folds** the snapshot
   set instead of expanding it, under `archive/backups/time-machine/<machine>/` (§12.1):
   - `latest/…` — the newest snapshot reproduced in full as a plain, browsable tree of
     ordinary files;
@@ -478,7 +480,7 @@ traceability matrix (§16), gotchas (§17), and open questions (§18).
   snapshot → (path → content) mapping survives in open plain text. `verify-archive`
   (FR-V2) sweeps `latest/` and `versions/` normally and re-derives each manifest from the
   catalog as a cross-check. Ad-hoc, non-Time-Machine backup folders ("Backup of old PC/")
-  are *not* covered by this rule — they go through normal disposition (FR-C9).
+  are *not* covered by this rule — they go through normal selection (FR-C9).
 
 #### 8.6 Planning, review & apply (FR-P)
 
@@ -518,7 +520,7 @@ Everything the tool does mechanically is safe — copying *more* is never harmfu
 approval is therefore reserved for exactly two decision types, the ones that lose data or
 shape the final archive:
 
-**Gate 1 — Disposition approval (per drive: what may be left behind).**
+**Gate 1 — Selection approval (per drive: what may be left behind).**
 *What is approved:* the drive's **skip manifest** — the set of unique objects that will
 never be copied and will therefore cease to exist when the drive is retired. Approving a
 skip means "I agree this content need not survive retirement."
@@ -530,7 +532,7 @@ counts, bytes, and sample paths.
 *When:* interactively at `ingest` time, while the drive is attached — overturning a skip
 later would require re-attaching the drive (G2), so review happens while reversal is cheap.
 Choices per group: **approve** / **reject** (→ keep) / **defer** (→ keep for now, flagged).
-Approved skips are recorded as `approved` disposition rows — exactly what `v_unaccounted`
+Approved skips are recorded as `approved` selection rows — exactly what `v_unaccounted`
 cites at retirement (FR-V3).
 *Keeps are never gated:* copying is the safe direction; no keep requires a human decision.
 Sensitive objects (FR-S11) and Time Machine trees (FR-C10) can never appear in a skip
@@ -570,7 +572,7 @@ plus an event (FR-R4); nothing is approved by editing files in place.
   on — filesystem-level checksumming/scrubbing, where the destination happens to offer it,
   is a bonus, never a substitute (DD-9).
 - **FR-V3 [M]** `verify-drive <id>`: machine-checkable proof that every catalogued file on
-  the drive is (a) verified in the archive, (b) covered by an approved skip disposition
+  the drive is (a) verified in the archive, (b) covered by an approved skip selection
   (decision group cited, §8.6.1), or (c) manually excluded / error-waived (waiver cited).
   Output: signed-off report stored in the catalog + printable summary.
 - **FR-V4 [M]** `retire <device-slug>` operates on **devices** (§10.2.1): it requires
@@ -643,7 +645,7 @@ that moves a file is an atomic rename.
   4. **Stage:** otherwise rename the file into the CAS (`staging/objects/…`) — same-device,
      atomic, no copy — and mark the object `staged` (hash already computed from the same
      bytes; a post-rename re-hash verifies, cheap on destination-local storage).
-  5. **Classify:** run disposition + placement (Tier-1, then Tier-2 local LLM). Files
+  5. **Classify:** run selection + placement (Tier-1, then Tier-2 local LLM). Files
      deliberately dropped by the user default to `keep`; Tier-1 junk (e.g. `.DS_Store`)
      is renamed to `INGEST/_rejected/` rather than archived. Sensitive detection (FR-S11)
      applies and routes to `sensitive/`.
@@ -833,9 +835,11 @@ CREATE TABLE objects (                    -- unique content
 CREATE TABLE classifications (
   hash BLOB NOT NULL REFERENCES objects(hash),
   stage TEXT NOT NULL CHECK (stage IN ('disposition','placement')),  -- FR-C9 / FR-C1
+  -- NOTE: the stage-1 concept was renamed "selection", but the stored token stays
+  -- 'disposition' (renamed concept 'selection'); token migration deferred (separate task).
   tier TEXT NOT NULL CHECK (tier IN ('rule','llm','manual')),
   source TEXT NOT NULL,                  -- rule_id | model+prompt_version | user
-  category TEXT NOT NULL,                -- disposition: 'keep' | 'skip:<reason>' (FR-C9);
+  category TEXT NOT NULL,                -- selection stage (stored token 'disposition'): 'keep' | 'skip:<reason>' (FR-C9);
                                          -- placement: taxonomy node
   dest_suggestion TEXT,                  -- placement stage only
   confidence REAL, rationale TEXT,
@@ -1015,7 +1019,7 @@ diskarchiver cat <hash|slug:path>                # FR-D7 — stream content to s
 diskarchiver preflight-dest      # FR-I7/I8 — destination conformance incl. same-FS rename probe
 diskarchiver scan <slug>         # FR-S* — hash+index only, stages nothing; requires confirmed attach;
                                  #   run one per attached drive, concurrently (DD-10)
-diskarchiver classify --stage disposition|placement [--tier1|--tier2] [--max-objects N] [--max-hours H]  # FR-C2/C3/C9
+diskarchiver classify --stage selection|placement [--tier1|--tier2] [--max-objects N] [--max-hours H]  # FR-C2/C3/C9
 diskarchiver ingest <slug>       # FR-I1/I2 — stage keep-objects; interactive skip-manifest approval (§8.6.1)
 diskarchiver ingest --pending    # FR-I5 — complete deferred CAS copies on a later re-attach
 diskarchiver approve|reject|retag <selector>     # §8.6.1 — record review decisions (rule/group/category/item)
@@ -1066,7 +1070,7 @@ configurable.
   scans of other drives. The only global serialization points are the catalog writer
   (batched, NFR-3) and the apply lock.
 - **Deferred-ingest queue (FR-I5) is not a data structure** — it is the catalog query
-  `disposition keep ∧ objects.state = 'pending' ∧ sighting on an attached drive`; nothing
+  `selection keep ∧ objects.state = 'pending' ∧ sighting on an attached drive`; nothing
   extra to persist, bound, or recover.
 
 #### 11.2 Copy-avoidance & throughput optimizations (normative)
@@ -1078,17 +1082,17 @@ tuning knob:
    'pending'` — content already staged *or already archived* (from any earlier drive or
    INGEST drop) is never read from the source or written again. On late-campaign drives,
    which are mostly duplicates, ingest approaches zero bytes written.
-2. **Never stage skipped content.** Disposition runs before ingest (DD-2): junk, OS trees,
+2. **Never stage skipped content.** Selection runs before ingest (DD-2): junk, OS trees,
    caches, installers — the majority of raw file *count* — are never copied at all.
 3. **Materialize by rename, not copy.** CAS → archive is a metadata operation (FR-I8,
    FR-P3); content crosses the bus to the destination exactly once. Only multi-placement
    objects incur destination-local copies.
 4. **Fused hash+stage pass.** During `scan`, objects that a Tier-1 rule already marks
-   disposition-`keep` with rule-level confidence (e.g. EXIF-bearing media not matching any
+   selection-`keep` with rule-level confidence (e.g. EXIF-bearing media not matching any
    skip pattern) and whose hash is unknown are teed into the CAS *during the hash read* —
    temp-name write, then rename-on-hash-complete (and skip if the finished hash turns out
    to be already known: the temp file is discarded). This removes the second source read
-   (G-12) for the bulk of kept bytes; ambiguous objects still wait for disposition.
+   (G-12) for the bulk of kept bytes; ambiguous objects still wait for selection.
 5. **Multi-volume parallelism.** N drives run N pipelines (DD-10, NFR-13); slow media
    (USB2, optical) no longer serializes the campaign.
 6. **INGEST drops are renamed, never copied** — same-device from drop to CAS to archive
@@ -1252,8 +1256,8 @@ depends on them.
 | Milestone | Scope | Gate |
 |---|---|---|
 | **M0 — Walking skeleton** | schema, platform adapter (macOS), `register`, `attach` w/ SMART check (FR-D5), `scan` (hash+catalog only), `status` | scan 2 real drives concurrently; kill -9 resume test passes |
-| **M1 — Disposition + ingest + dedup** | disposition Tier-1 rules (FR-C9), sensitive detection (FR-S11), Time Machine detection (FR-S12), skip-manifest approval (§8.6.1), CAS, `ingest` incl. fused pass (§11.2), `preflight-dest` (FR-I7/I8), `dupes`, novelty reports | 10 drives scanned+classified+staged, ≥3 concurrently; dup-factor report; preflight passes on the user's runtime mount |
-| **M2 — Classification** | placement Tier-1 rules, taxonomy sanity-check vs real data, Tier-2 pilot (disposition + placement) on 1k objects against the local endpoint (OR-6 throughput/quality data) | ≥80% Tier-1 coverage; pilot review acceptable; NFR-7 projection validated |
+| **M1 — Selection + ingest + dedup** | selection Tier-1 rules (FR-C9), sensitive detection (FR-S11), Time Machine detection (FR-S12), skip-manifest approval (§8.6.1), CAS, `ingest` incl. fused pass (§11.2), `preflight-dest` (FR-I7/I8), `dupes`, novelty reports | 10 drives scanned+classified+staged, ≥3 concurrently; dup-factor report; preflight passes on the user's runtime mount |
+| **M2 — Classification** | placement Tier-1 rules, taxonomy sanity-check vs real data, Tier-2 pilot (selection + placement) on 1k objects against the local endpoint (OR-6 throughput/quality data) | ≥80% Tier-1 coverage; pilot review acceptable; NFR-7 projection validated |
 | **M3 — Archive** | `plan/review/apply` (rename materialization, FR-P3), metadata restoration (FR-P7), `verify-archive` | first category fully materialized + verified; timestamps verified on destination |
 | **M4 — Photos** | companion pairing validated; *optional:* Immich deploy as external library (FR-F3) | photos organized+browsable in the tree; near-dup review tested if Immich opted in (OR-1) |
 | **M5 — Retirement** | `verify-drive`, `retire`, runbooks | first drive retired with certificate; M1–M5 metrics reviewed |
@@ -1424,7 +1428,7 @@ G7→{DD-10,NFR-13,§11.2,FR-I8}. No orphan requirements; no uncovered goals.
   stays catalogued (FR-S6) so exclusions are reviewable and reversible (FR-V3 cites them).
   Two absolute carve-outs: sensitive hits (FR-S11) and Time Machine trees (FR-C10) are
   never skipped.
-- **G-12 — Two read passes per kept byte, unless fused.** Disposition-gated ingest (DD-2)
+- **G-12 — Two read passes per kept byte, unless fused.** Selection-gated ingest (DD-2)
   reads kept bytes twice (hash, then copy) in the worst case; the fused hash+stage pass
   (§11.2) eliminates the second read for rule-confident keeps, and skipped noise is never
   copied at all. Overlap read/hash and read/write with bounded queues within each pass
@@ -1645,11 +1649,11 @@ fixtures, or the actual hardware can close.
 |---|---|
 | **Object** | Unique content, identified by BLAKE3-256 |
 | **Sighting** | One (drive, path) occurrence of an object (`files` row) |
-| **CAS / staging** | Content-addressed store on the destination (same filesystem as the archive) holding one copy of every keep-disposition object pre-archive; drained by rename at `apply` |
+| **CAS / staging** | Content-addressed store on the destination (same filesystem as the archive) holding one copy of every keep-selection object pre-archive; drained by rename at `apply` |
 | **INGEST** | Drop directory at the destination monitored by the watcher (C8); files placed there are processed into the archive continuously |
 | **Watcher** | The `watch` service implementing ongoing ingest (§8.10) |
 | **Tier-1 / Tier-2** | Deterministic-rules / local-LLM classification passes |
-| **Disposition** | Per-object keep/skip verdict (FR-C9), decided after indexing, before ingest; approved skips are what retirement cites |
+| **Selection** | Per-object keep/skip verdict (FR-C9), decided after indexing, before ingest; approved skips are what retirement cites |
 | **Placement** | Second classification stage: taxonomy category + destination path for kept objects |
 | **Sensitive** | Object flagged as wallet/key/credential material (FR-S11); always kept, always placed under `sensitive/` |
 | **Plan** | Reviewed, approved mapping object → archive path |

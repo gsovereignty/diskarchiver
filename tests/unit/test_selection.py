@@ -18,6 +18,7 @@ import pytest
 
 from diskarchiver import config
 from diskarchiver.catalog.writer import CatalogWriter
+from diskarchiver.llm.schema import schema_for
 from diskarchiver.selection import rules
 
 
@@ -314,3 +315,27 @@ def test_compose_large_flat_directory_is_linear(tmp_catalog, rulepack) -> None:
     # These are user photos with no junk/backup markers → all keep (D2-03).
     cat, _ = _disp(tmp_catalog, (0).to_bytes(4, "big") + b"\x00" * 28)
     assert cat == "keep"
+
+
+# ── quick-260709-k2o: the two SANCTIONED byte strings stay "disposition" ───────
+# The concept was renamed disposition→selection, but two on-disk/on-wire tokens
+# MUST remain the literal "disposition" for FR-C5 idempotency (no supersede, no
+# re-run against the live catalog). These are positive proofs, not just WHERE
+# clauses, so a future accidental rename fails loudly here.
+def test_stored_stage_token_is_still_disposition(tmp_catalog, rulepack) -> None:
+    """A composed rule verdict persists ``stage`` as the byte string "disposition"."""
+    drive, scan = _seed_drive(tmp_catalog)
+    h = b"\x55" * 32
+    _add(tmp_catalog, drive, scan, "docs/keep.txt", h)  # a plain keep object
+    _compose(tmp_catalog, drive, rulepack)
+    row = tmp_catalog.execute(
+        "SELECT stage FROM classifications WHERE hash=? AND tier='rule'", (h,)
+    ).fetchone()
+    assert row is not None
+    stage = row[0]
+    assert stage == "disposition"  # sanctioned stored token — MUST NOT change
+
+
+def test_fr_c4_wire_field_name_is_still_disposition() -> None:
+    """The FR-C4 selection-stage output schema still emits a field named "disposition"."""
+    assert any(f.name == "disposition" for f in schema_for("disposition"))
