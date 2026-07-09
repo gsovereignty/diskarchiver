@@ -103,8 +103,10 @@ Recent decisions affecting current work:
 
 - 2026-07-08 — Pre-scan survey to flag large dirs/files for exclusion (general): metadata-only survey pass before the real scan, surfacing biggest subtrees/files as `--exclude` candidates.
 - 2026-07-08 — Health-halted scan should be resumable, not a full re-hash (general): `halted-health` generations aren't resume-eligible, so re-scan re-hashes everything; make them continue from the frontier like `interrupted`.
-- 2026-07-09 — Bounded Tier-2 sample dry-run against live MLX for a real coverage number (general): few-hundred-object Tier-2 pass to exercise disposition+placement end-to-end (full 65k ≈ 36h); yields a non-vacuous FR-C2 coverage %.
-- 2026-07-09 — Build a labelled pilot slice from the ADATA corpus and run pilot (general): scaffold slice generator from catalog_adata.sqlite, human-label gold, run `pilot --labelled` (M2 gate artifact / HUMAN-UAT item 1).
+- 2026-07-09 — disposition compose O(files²) per directory (general): `compose_object_dispositions` recomputes `classify_directory` over the full name list per file → tens of billions of ops on ~20k-file dirs (44min CPU, killed). Fix = memoize per directory. **Blocks the dry-run.**
+- 2026-07-09 — Bounded Tier-2 sample dry-run against live MLX (general): entry points now exist (quick 260709-c73) but BLOCKED on the O(n²) fix above; then disposition→tier2 --limit 300→coverage for a non-vacuous FR-C2 %.
+- 2026-07-09 — Encode the keep/discard principle (general): re-downloadable (OS/app/installer/cache/blockchain) → skip-eligible; user-generated (photos/videos/docs) → keep. State in SPEC + skip-reason vocab (gap: bitcoin blocks fit no current reason) + rule packs + Tier-2 prompt.
+- 2026-07-09 — Run the M2 pilot as a label-free gate (general): drop hand-labelled gold; gate = NFR-7 projection + FR-C2 coverage + taxonomy-fit + structural zero-unreviewed-skip + rule-agreement scorer on the decidable subset.
 
 ### Blockers/Concerns
 
@@ -129,9 +131,10 @@ Items acknowledged and carried forward from previous milestone close:
 | 2026-07-08 | fix-lint-nit | Renamed unused loop var `ext`→`_ext` in tests/unit/test_bundles.py (cleared sole ruff B007; pre-existing since Phase 2). |
 | 2026-07-08 | add-scan-exclude-path-exclusion-feature | New `scan --exclude PATTERN` (+ `[scan] exclude` config): excluded subtrees/globs are enumerated & recorded (`files.excluded_reason`, migration 4) but NEVER read/hashed — G1 balance preserved (hash/error/excluded). CLI+config+resume+status+tests; 502✓/1 skip, ruff clean. quick 260708-iw6. |
 | 2026-07-08 | graduated-drive-health-retry-storm-detection | `default` health profile now graduated like `optical`: single read >300s = catastrophic trip, else a slow read (>30s) only counts toward a 5-in-a-row retry-storm halt (isolated slow sectors tolerated + recorded, no false-positive halt / no forced --accept-risk). health.py `_observe_default` + config defaults + 15 tests; 505✓/1 skip, ruff clean. quick 260708-lrh. |
+| 2026-07-09 | bounded-tier-2-dry-run-disposition-compo | **Partial.** Added `classify --disposition` (build objects+keep/skip from hashed files, no re-walk) and `classify --tier2 --limit N` (kind-stratified bounded sample) — committed `d4208ee`, lint clean + tests pass. Dry-run itself BLOCKED/deferred: `compose_object_dispositions` is O(files²) per directory (killed after 44min CPU on ~20k-file dirs). Perf bug + keep/discard principle captured as todos. quick 260709-c73. |
 
 ## Session Continuity
 
-Last session: 2026-07-08T01:40:33.398Z
-Stopped at: Completed 03-09-PLAN.md
+Last session: 2026-07-09 — Quick task 260709-c73 (classify --disposition + --tier2 --limit entry points; dry-run deferred behind the O(n²) disposition-compose fix)
+Stopped at: Quick task 260709-c73 partial — entry points shipped (d4208ee), dry-run blocked
 Resume file: None

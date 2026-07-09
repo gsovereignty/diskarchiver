@@ -7,6 +7,17 @@ files:
   - src/diskarchiver/classify/coverage.py
 ---
 
+## Blocked by
+
+**Prerequisites now exist but one is non-viable.** Quick task `260709-c73` added the
+two entry points this todo needs (`classify --disposition` to build the objects +
+keep/skip layer without a re-walk, and `classify --tier2 --limit N` for the bound).
+BUT running `--disposition` on this corpus is blocked by an O(n²) hotspot in
+`compose_object_dispositions` (killed after 44 min CPU) — see todo
+`2026-07-09-disposition-compose-on2-per-directory-on-large-flat-dirs`. **This dry-run
+is deferred until that perf fix lands.** After the fix: `classify adata --disposition`
+(seconds) → `classify adata --tier2 --limit 300` → `classify adata --coverage`.
+
 ## Problem
 
 Tier-1 classify on the real ADATA corpus placed 0/65,380 and `--coverage`
