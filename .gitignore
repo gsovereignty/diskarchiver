@@ -19,3 +19,6 @@ diskarchiver.toml
 
 # macOS
 .DS_Store
+
+# Runtime event logs (data, not docs — mirror the catalog rule above)
+*.events.jsonl
