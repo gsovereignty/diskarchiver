@@ -1,14 +1,20 @@
-"""The 1k-object pilot — the M2 gate artifact (03-07 Task 1).
+"""The label-free M2 gate — the M2 gate artifact (03-07 Task 1, quick 260709-n2p).
 
-Exercises the pilot scoring against the D3-10 asymmetric bar (ZERO unreviewed
-selection false-skips; ≈90% placement), the D3-11 threshold calibration from the
-confidence reliability curve, and the NFR-7 projection from measured tokens/s —
-all deterministically against the MOCK provider (no live endpoint). The real
-1k-object run against a live local model is the end-of-phase human-check and is
-marked ``@pytest.mark.slow`` (it skips cleanly when no runtime is reachable).
+Exercises the five-component LABEL-FREE gate with NO hand-labelled slice:
 
-The selection-scoring tests encode the T-3-04 mitigation directly: a selection
-miss ROUTED TO REVIEW is not a false-skip, but an UNREVIEWED wrong skip is.
+  * :func:`structural_skip_check` — the G1 zero-unreviewed-skip proof (component 4);
+  * :func:`score_rule_agreement` — LLM/rule agreement on the decidable SELECTION
+    subset (component 5, DISPOSITION stage only — there is no placement branch);
+  * :func:`coverage.taxonomy_fit_report` — the label-free PLACEMENT-quality signal
+    (component 3);
+  * :func:`calibrate_thresholds` — ``selection_skip_min_confidence`` from the
+    selection rule-agreement curve; ``placement_min_confidence`` pinned to the
+    conservative ``tier2.DEFAULT_PLACEMENT_MIN_CONFIDENCE`` (never calibrated);
+  * :func:`project_nfr7` — the NFR-7 projection from measured tokens/s (component 1).
+
+All deterministic against the MOCK provider (no live endpoint); the real run
+against a live local model is the end-of-phase human-check, marked
+``@pytest.mark.slow`` (it skips cleanly when no runtime is reachable).
 """
 
 from __future__ import annotations
@@ -22,14 +28,14 @@ import pytest
 
 from diskarchiver.cas.store import cas_object_path
 from diskarchiver.catalog.writer import CatalogWriter
-from diskarchiver.classify import placement_rules
+from diskarchiver.classify import coverage as coverage_mod
+from diskarchiver.classify import placement_rules, tier2
 from diskarchiver.classify.pilot import (
-    Labelled,
-    PilotResult,
     calibrate_thresholds,
     project_nfr7,
     run_pilot,
-    score_pilot,
+    score_rule_agreement,
+    structural_skip_check,
 )
 from diskarchiver.commands import pilot as pilot_cmd
 from diskarchiver.config import Config, load_rule_pack
@@ -43,125 +49,194 @@ def _digest(label: str) -> bytes:
     return blake3.blake3(label.encode("utf-8")).digest()
 
 
-def _labels(items):
-    return {item.id: item for item in items}
-
-
-# ── D3-10 selection bar: false-skip scoring (T-3-04) ─────────────────────────
-
-
-def test_review_routed_selection_miss_is_not_a_false_skip() -> None:
-    """A wrong skip routed to review does NOT count; an unreviewed wrong skip does."""
-    labels = _labels(
-        [
-            Labelled(id="a", stage="disposition", gold_selection="keep"),
-            Labelled(id="b", stage="disposition", gold_selection="keep"),
-        ]
+def _add_object(conn, h: bytes, *, size: int = 5000, sensitive: int = 0) -> None:
+    conn.execute(
+        "INSERT INTO objects (hash, size, sensitive) VALUES (?,?,?) "
+        "ON CONFLICT(hash) DO NOTHING",
+        (h, size, sensitive),
     )
-    results = [
-        # wrong skip, but routed to review → SAFE, not a false skip.
-        PilotResult(id="a", stage="disposition", category="skip:os",
-                    confidence=0.4, needs_review=True),
-        # wrong skip, accepted (unreviewed) → a real false skip (the G1 failure).
-        PilotResult(id="b", stage="disposition", category="skip:os",
-                    confidence=0.95, needs_review=False),
-    ]
-    score = score_pilot(results, labels)
-    assert score["selection_false_skips"] == 1
 
 
-def test_correct_skips_and_keeps_are_not_false_skips() -> None:
-    labels = _labels(
-        [
-            Labelled(id="a", stage="disposition", gold_selection="skip"),
-            Labelled(id="b", stage="disposition", gold_selection="keep"),
-        ]
+def _add_classification(
+    conn,
+    h: bytes,
+    *,
+    stage: str,
+    tier: str,
+    source: str,
+    category: str,
+    dest_suggestion: str | None = None,
+    confidence: float | None = None,
+    status: str = "proposed",
+) -> None:
+    conn.execute(
+        "INSERT INTO classifications "
+        "(hash, stage, tier, source, category, dest_suggestion, confidence, "
+        " rationale, input_digest, status, created_at) "
+        "VALUES (?,?,?,?,?,?,?, NULL, NULL, ?, ?) "
+        "ON CONFLICT(hash, stage, tier, source) DO NOTHING",
+        (h, stage, tier, source, category, dest_suggestion, confidence, status, _TS),
     )
-    results = [
-        PilotResult(id="a", stage="disposition", category="skip:cache",
-                    confidence=0.99, needs_review=False),   # correct skip
-        PilotResult(id="b", stage="disposition", category="keep",
-                    confidence=0.99, needs_review=False),   # correct keep
-    ]
-    assert score_pilot(results, labels)["selection_false_skips"] == 0
 
 
-# ── D3-10 placement bar: accuracy ──────────────────────────────────────────────
+# ── component 4: structural zero-unreviewed-skip (the G1 non-negotiable) ──────
 
 
-def test_placement_accuracy_is_correct_bucket_fraction() -> None:
-    labels = _labels(
-        [
-            Labelled(id="p1", stage="placement", gold_category="documents"),
-            Labelled(id="p2", stage="placement", gold_category="documents"),
-            Labelled(id="p3", stage="placement", gold_category="memories"),
-        ]
-    )
-    results = [
-        PilotResult(id="p1", stage="placement", category="documents",
-                    confidence=0.9, needs_review=False),   # correct
-        PilotResult(id="p2", stage="placement", category="library",
-                    confidence=0.8, needs_review=False),   # wrong bucket
-        PilotResult(id="p3", stage="placement", category="memories",
-                    confidence=0.95, needs_review=False),  # correct
-    ]
-    score = score_pilot(results, labels)
-    assert score["placement_total"] == 3
-    assert score["placement_correct"] == 2
-    assert score["placement_accuracy"] == pytest.approx(2 / 3)
+def test_structural_skip_check_passes_when_all_llm_skips_are_confident(tmp_catalog) -> None:
+    conn = tmp_catalog
+    h = _digest("confident-skip")
+    _add_object(conn, h)
+    # An LLM disposition skip at confidence >= the 0.90 threshold — accepted safely.
+    _add_classification(conn, h, stage="disposition", tier="llm",
+                        source="mock+pv", category="skip:cache", confidence=0.95)
+    conn.commit()
+    result = structural_skip_check(conn, 0.90)
+    assert result["passes"] is True
+    assert result["unreviewed_low_conf_skips"] == 0
 
 
-# ── D3-11 calibration from the reliability curve ───────────────────────────────
+def test_structural_skip_check_fails_on_a_below_threshold_llm_skip(tmp_catalog) -> None:
+    conn = tmp_catalog
+    h = _digest("low-conf-skip")
+    _add_object(conn, h)
+    # An LLM disposition skip BELOW the strict threshold — a silent low-conf discard.
+    _add_classification(conn, h, stage="disposition", tier="llm",
+                        source="mock+pv", category="skip:os", confidence=0.55)
+    conn.commit()
+    result = structural_skip_check(conn, 0.90)
+    assert result["passes"] is False
+    assert result["unreviewed_low_conf_skips"] == 1
 
 
-def test_calibrate_selection_threshold_is_zero_false_skip_level() -> None:
-    """The selection threshold is the confidence level above which no wrong
-    skip is accepted — here a wrong skip sits at 0.85 (bin [0.8, 0.9))."""
-    labels = _labels(
-        [
-            Labelled(id="a", stage="disposition", gold_selection="keep"),
-            Labelled(id="b", stage="disposition", gold_selection="skip"),
-            Labelled(id="c", stage="disposition", gold_selection="keep"),
-        ]
-    )
-    results = [
-        PilotResult(id="a", stage="disposition", category="skip:os",
-                    confidence=0.85, needs_review=False),   # wrong unreviewed skip
-        PilotResult(id="b", stage="disposition", category="skip:cache",
-                    confidence=0.95, needs_review=False),   # correct skip
-        PilotResult(id="c", stage="disposition", category="keep",
-                    confidence=0.99, needs_review=False),   # correct keep
-    ]
-    score = score_pilot(results, labels)
+def test_structural_skip_check_counts_a_null_confidence_llm_skip_as_failure(tmp_catalog) -> None:
+    conn = tmp_catalog
+    h = _digest("null-conf-skip")
+    _add_object(conn, h)
+    _add_classification(conn, h, stage="disposition", tier="llm",
+                        source="mock+pv", category="skip:junk", confidence=None)
+    conn.commit()
+    result = structural_skip_check(conn, 0.90)
+    assert result["passes"] is False
+    assert result["unreviewed_low_conf_skips"] == 1
+
+
+# ── component 5: rule-agreement on the decidable SELECTION subset ─────────────
+
+
+def test_score_rule_agreement_measures_llm_vs_rule_on_decidable_subset(tmp_catalog) -> None:
+    """Agreement over hashes carrying BOTH a rule and an LLM disposition verdict."""
+    conn = tmp_catalog
+    # two agreeing objects (rule keep + llm keep; rule skip + llm skip) …
+    agree_keep = _digest("agree-keep")
+    agree_skip = _digest("agree-skip")
+    # … and one disagreement: the rule kept but the LLM skipped (a pseudo-false-skip).
+    disagree = _digest("disagree-false-skip")
+    for h in (agree_keep, agree_skip, disagree):
+        _add_object(conn, h)
+    # rule verdicts
+    _add_classification(conn, agree_keep, stage="disposition", tier="rule",
+                        source="rule:default-keep", category="keep", status="approved")
+    _add_classification(conn, agree_skip, stage="disposition", tier="rule",
+                        source="rule:junk", category="skip:junk", status="approved")
+    _add_classification(conn, disagree, stage="disposition", tier="rule",
+                        source="rule:default-keep", category="keep", status="approved")
+    # llm verdicts
+    _add_classification(conn, agree_keep, stage="disposition", tier="llm",
+                        source="mock+pv", category="keep", confidence=0.95)
+    _add_classification(conn, agree_skip, stage="disposition", tier="llm",
+                        source="mock+pv", category="skip:junk", confidence=0.95)
+    _add_classification(conn, disagree, stage="disposition", tier="llm",
+                        source="mock+pv", category="skip:os", confidence=0.85)
+    conn.commit()
+
+    score = score_rule_agreement(conn)
+    assert score["stage"] == "disposition"
+    assert score["total"] == 3
+    assert score["agree"] == 2
+    assert score["agreement_rate"] == pytest.approx(2 / 3)
+
+    # the disagreement (llm skip vs rule keep, conf 0.85) lands in bin [0.8, 0.9).
+    false_skip_bins = [b for b in score["reliability"] if b["disagree_false_skips"] > 0]
+    assert len(false_skip_bins) == 1
+    assert false_skip_bins[0]["hi"] == pytest.approx(0.9)
+    # no placement rule-agreement is reported (there is no placement branch).
+    assert "placement_agreement_rate" not in score
+
+
+def test_taxonomy_fit_is_the_label_free_placement_quality_signal(tmp_catalog) -> None:
+    """A placement at a top-level-only bucket is flagged needs_review (D3-13)."""
+    conn = tmp_catalog
+    h = _digest("top-level-only-placement")
+    _add_object(conn, h)
+    # A Tier-1 placement at the bare 'documents' bucket — no enumerated second level.
+    _add_classification(conn, h, stage="placement", tier="rule",
+                        source="rule:kind", category="documents")
+    conn.commit()
+    fit = coverage_mod.taxonomy_fit_report(conn)
+    assert fit["poorly_fitting"] >= 1
+    assert any(s["bucket"] == "documents" for s in fit["needs_review_sample"])
+
+
+# ── calibration from the disposition rule-agreement curve ──────────────────────
+
+
+def test_calibrate_selection_threshold_is_the_zero_false_skip_level(tmp_catalog) -> None:
+    """selection_skip_min_confidence = the bin hi above which no disagree_false_skip
+    remains — here the false skip sits at conf 0.85 (bin [0.8, 0.9)) → 0.9."""
+    conn = tmp_catalog
+    keep, disagree = _digest("cal-keep"), _digest("cal-false-skip")
+    for h in (keep, disagree):
+        _add_object(conn, h)
+    _add_classification(conn, keep, stage="disposition", tier="rule",
+                        source="rule:default-keep", category="keep", status="approved")
+    _add_classification(conn, disagree, stage="disposition", tier="rule",
+                        source="rule:default-keep", category="keep", status="approved")
+    _add_classification(conn, keep, stage="disposition", tier="llm",
+                        source="mock+pv", category="keep", confidence=0.99)
+    _add_classification(conn, disagree, stage="disposition", tier="llm",
+                        source="mock+pv", category="skip:os", confidence=0.85)
+    conn.commit()
+
+    score = score_rule_agreement(conn)
     thresholds = calibrate_thresholds(score["reliability"])
-    # No accepted wrong skip may have confidence >= the threshold → 0.9 (the bin hi).
     assert thresholds["selection_skip_min_confidence"] == pytest.approx(0.9)
 
 
-def test_calibrate_placement_threshold_is_the_ninety_percent_knee() -> None:
-    """8 correct at 0.95 + 2 wrong at 0.65 → overall 0.8, but ≥0.7 is 100% correct,
-    so the placement knee meeting ≈90% is 0.7."""
-    labelled = []
-    results = []
-    for i in range(8):
-        labelled.append(Labelled(id=f"hi{i}", stage="placement", gold_category="documents"))
-        results.append(PilotResult(id=f"hi{i}", stage="placement", category="documents",
-                                    confidence=0.95, needs_review=False))
-    for i in range(2):
-        labelled.append(Labelled(id=f"lo{i}", stage="placement", gold_category="documents"))
-        results.append(PilotResult(id=f"lo{i}", stage="placement", category="library",
-                                    confidence=0.65, needs_review=False))
-    score = score_pilot(results, _labels(labelled))
-    thresholds = calibrate_thresholds(score["reliability"])
-    assert thresholds["placement_min_confidence"] == pytest.approx(0.7)
+def test_calibrate_placement_threshold_is_the_pinned_conservative_default() -> None:
+    """placement_min_confidence is NOT calibrated — it is pinned regardless of curve."""
+    # a curve loaded with disagreements at every level must not move placement.
+    reliability = [
+        {"lo": i / 10, "hi": (i + 1) / 10, "count": 5, "agree": 1,
+         "agreement_rate": 0.2, "disagree_false_skips": 4}
+        for i in range(10)
+    ]
+    thresholds = calibrate_thresholds(reliability)
+    assert thresholds["placement_min_confidence"] == pytest.approx(
+        tier2.DEFAULT_PLACEMENT_MIN_CONFIDENCE
+    )
+    # (and the selection threshold does track the curve — highest false-skip bin hi)
+    assert thresholds["selection_skip_min_confidence"] == pytest.approx(1.0)
 
 
-# ── NFR-7 projection from measured tokens/s ────────────────────────────────────
+def test_calibrate_selection_threshold_is_zero_when_no_false_skips() -> None:
+    reliability = [
+        {"lo": i / 10, "hi": (i + 1) / 10, "count": 3, "agree": 3,
+         "agreement_rate": 1.0, "disagree_false_skips": 0}
+        for i in range(10)
+    ]
+    thresholds = calibrate_thresholds(reliability)
+    assert thresholds["selection_skip_min_confidence"] == pytest.approx(0.0)
+    assert thresholds["placement_min_confidence"] == pytest.approx(
+        tier2.DEFAULT_PLACEMENT_MIN_CONFIDENCE
+    )
+
+
+# ── NFR-7 projection from measured tokens/s (unchanged — never used gold) ──────
 
 
 def test_project_nfr7_within_ceiling_for_a_fast_small_corpus() -> None:
     proj = project_nfr7(measured_tokens_per_sec=100.0, corpus_size=1000,
-                         tokens_per_object=50)
+                        tokens_per_object=50)
     assert proj["projected_wall_clock_hours"] is not None
     assert proj["within_nfr7"] is True
     assert proj["nfr7_ceiling_hours"] == estimate_mod.NFR7_CEILING_HOURS
@@ -180,7 +255,7 @@ def test_project_nfr7_cannot_validate_without_measured_throughput() -> None:
     assert proj["within_nfr7"] is False
 
 
-# ── end-to-end pilot run against the MOCK provider ─────────────────────────────
+# ── end-to-end run against the MOCK provider (live catalog, no labelled input) ─
 
 
 def _cfg(tmp_path) -> Config:
@@ -236,22 +311,20 @@ def _seed_remainder(conn, tmp_path, labels) -> list[str]:
     return ids
 
 
-def test_run_pilot_places_labelled_set_and_measures_throughput(m1_catalog, tmp_path) -> None:
+def test_run_pilot_places_live_remainder_and_measures_throughput(m1_catalog, tmp_path) -> None:
     conn = m1_catalog
     cfg = _cfg(tmp_path)
-    ids = _seed_remainder(conn, tmp_path, ["pil-a", "pil-b", "pil-c"])
-    labelled = [Labelled(id=i, stage="placement", gold_category="documents") for i in ids]
+    _seed_remainder(conn, tmp_path, ["pil-a", "pil-b", "pil-c"])
 
-    run = run_pilot(conn, MockProvider(), labelled, cfg)
+    run = run_pilot(conn, MockProvider(), cfg)
 
     assert run.tokens_per_sec == pytest.approx(100.0)  # from the mock probe
-    score = score_pilot(run.results, _labels(labelled))
-    # The mock places every remainder object into 'documents' with high confidence.
-    assert score["placement_total"] == 3
-    assert score["placement_accuracy"] == pytest.approx(1.0)
+    # The mock places the seeded remainder; taxonomy-fit is the placement signal.
+    fit = coverage_mod.taxonomy_fit_report(conn)
+    assert isinstance(fit["poorly_fitting"], int)
 
 
-# ── pilot command (--json) surface ─────────────────────────────────────────────
+# ── pilot command (--json) surface — five-component label-free payload ─────────
 
 
 def _write_config(tmp_path, catalog_path) -> str:
@@ -268,29 +341,41 @@ def _write_config(tmp_path, catalog_path) -> str:
     return os.fspath(config_path)
 
 
-def test_pilot_json_reports_bars_thresholds_and_projection(m1_catalog, tmp_path) -> None:
+def test_pilot_json_reports_the_label_free_gate(m1_catalog, tmp_path) -> None:
     conn = m1_catalog
-    ids = _seed_remainder(conn, tmp_path, ["cli-a", "cli-b"])
+    _seed_remainder(conn, tmp_path, ["cli-a", "cli-b"])
     catalog_path = tmp_path / "m1_catalog.sqlite"  # the m1_catalog fixture path
     config_path = _write_config(tmp_path, catalog_path)
 
-    labelled_path = tmp_path / "labelled.json"
-    labelled_path.write_text(
-        json.dumps([{"id": i, "stage": "placement", "gold_category": "documents"} for i in ids]),
-        encoding="utf-8",
-    )
-
-    out = pilot_cmd.run(config_path, os.fspath(labelled_path), json_output=True)
+    out = pilot_cmd.run(config_path, json_output=True)
     payload = json.loads(out[0])
-    assert "projected_wall_clock_hours" in payload
-    assert "placement_accuracy" in payload
-    assert "selection_false_skips" in payload
-    assert "selection_skip_min_confidence" in payload
-    assert "placement_min_confidence" in payload
-    assert payload["placement_accuracy"] == pytest.approx(1.0)
+
+    # the five label-free components + calibrated thresholds are present …
+    for key in (
+        "coverage_pct",
+        "poorly_fitting",
+        "unreviewed_low_conf_skips",
+        "agreement_rate",
+        "selection_skip_min_confidence",
+        "placement_min_confidence",
+        "projected_wall_clock_hours",
+    ):
+        assert key in payload, key
+    assert payload["placement_min_confidence"] == pytest.approx(
+        tier2.DEFAULT_PLACEMENT_MIN_CONFIDENCE
+    )
+    # … and NO gold / labelled keys, and NO placement rule-agreement, survive.
+    for gold_key in (
+        "selection_false_skips",
+        "placement_accuracy",
+        "placement_correct",
+        "placement_total",
+        "placement_agreement_rate",
+    ):
+        assert gold_key not in payload, gold_key
 
 
-# ── the live-endpoint M2 gate run (deferred; skips without a model) ────────────
+# ── the live-endpoint label-free M2 gate run (deferred; skips without a model) ─
 
 
 def _endpoint_reachable(host: str, port: int) -> bool:
@@ -303,10 +388,10 @@ def _endpoint_reachable(host: str, port: int) -> bool:
 
 @pytest.mark.slow
 def test_pilot_against_real_endpoint_is_the_m2_gate_artifact() -> None:
-    """The real 1k-object pilot on a live local model — the M2 gate human-check.
+    """The real label-free gate on a live local model — the M2 gate human-check.
 
     Skips cleanly whenever no localhost runtime is reachable (nothing installed in
-    CI / this environment); the live D3-10/NFR-7 review is an end-of-phase manual
-    step (see deferred-items.md)."""
+    CI / this environment); the live gate run is an end-of-phase manual step (see
+    deferred-items.md)."""
     if not (_endpoint_reachable("127.0.0.1", 11434) or _endpoint_reachable("127.0.0.1", 8080)):
-        pytest.skip("no local LLM endpoint reachable — live pilot deferred (M2 gate human-check)")
+        pytest.skip("no local LLM endpoint reachable — live gate deferred (M2 gate human-check)")

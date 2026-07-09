@@ -1,16 +1,23 @@
-"""``pilot`` verb — the 1k-object M2 gate run + FR-C7 feedback (03-07).
+"""``pilot`` verb — the label-free M2 gate run + FR-C7 feedback (03-07, quick 260709-n2p).
 
-Runs a labelled slice through the real Tier-2 pipeline and reports the M2 gate
-evidence: the D3-10 asymmetric bars (ZERO unreviewed selection false-skips,
-≈90% placement), the two D3-11 confidence thresholds CALIBRATED from the pilot's
-reliability curve, and the NFR-7 full-corpus projection from the measured
-tokens/s. Terminal-first (plain table / ``--json``), following the M0/M1 ethos —
-full HTML review packs are M3 (FR-P2).
+Runs the live catalog remainder through the real Tier-2 pipeline and reports the
+five-component LABEL-FREE M2 gate — NO hand-labelled slice:
 
-The labelled slice is a JSON file of ``{"id", "stage", "gold_selection" |
-"gold_category"}`` records; its ids match the catalog objects/trees a real run
-classifies. Presentation only — the scoring/calibration/projection arithmetic
-lives in :mod:`diskarchiver.classify.pilot`.
+  1. NFR-7 full-corpus projection from the MEASURED tokens/s;
+  2. FR-C2 Tier-1 coverage (≥80%);
+  3. taxonomy-fit — the label-free PLACEMENT-quality signal (top-level-only
+     placements route to needs_review, D3-12);
+  4. structural zero-unreviewed-skip (the G1 non-negotiable);
+  5. selection rule-agreement on the decidable subset (disposition stage only —
+     placement has no rule-agreement component, see :mod:`classify.pilot`).
+
+``selection_skip_min_confidence`` is CALIBRATED from the selection rule-agreement
+reliability curve; ``placement_min_confidence`` stays at its conservative default.
+Terminal-first (plain table / ``--json``), following the M0/M1 ethos — full HTML
+review packs are M3 (FR-P2). Presentation only — the scoring/calibration/projection
+arithmetic lives in :mod:`diskarchiver.classify.pilot` and
+:mod:`diskarchiver.classify.coverage`. With ``--feedback`` it mines manual
+corrections into exemplars + candidate rules (FR-C7) instead.
 """
 
 from __future__ import annotations
@@ -21,88 +28,106 @@ import click
 
 from .. import llm
 from ..catalog import db
+from ..classify import coverage as coverage_mod
 from ..classify import pilot as pilot_mod
+from ..classify import tree_verdict
 from ..feedback import miner as miner_mod
 from . import open_catalog
 
 
-def _load_labelled(labelled_path: str) -> list[pilot_mod.Labelled]:
-    """Parse the labelled-slice JSON into :class:`~diskarchiver.classify.pilot.Labelled`."""
-    try:
-        with open(labelled_path, encoding="utf-8") as fh:
-            raw = json.load(fh)
-    except (OSError, json.JSONDecodeError) as exc:
-        raise click.ClickException(f"could not read labelled set {labelled_path!r}: {exc}") from exc
-    if not isinstance(raw, list):
-        raise click.ClickException("labelled set must be a JSON list of label records.")
-    labelled: list[pilot_mod.Labelled] = []
-    for rec in raw:
-        if not isinstance(rec, dict) or "id" not in rec or "stage" not in rec:
-            raise click.ClickException(
-                "each labelled record needs at least 'id' and 'stage'."
-            )
-        labelled.append(
-            pilot_mod.Labelled(
-                id=str(rec["id"]),
-                stage=str(rec["stage"]),
-                gold_selection=rec.get("gold_selection"),
-                gold_category=rec.get("gold_category"),
-            )
+def _skip_threshold(cfg) -> float:
+    """The strict selection-skip threshold, read exactly as ``tier2.run_tier2`` does."""
+    classify_cfg = getattr(cfg, "classify", None) or {}
+    return float(
+        classify_cfg.get(
+            "selection_skip_min_confidence",
+            # D-k2o-3 back-compat: honor the pre-rename key if a hand-written live
+            # config still uses it (the concept is now "selection").
+            classify_cfg.get(
+                "disposition_skip_min_confidence",
+                tree_verdict.DEFAULT_SELECTION_SKIP_MIN_CONFIDENCE,
+            ),
         )
-    return labelled
+    )
 
 
-def _payload(run: pilot_mod.PilotRun, labelled, corpus_size: int | None) -> dict:
-    score = pilot_mod.score_pilot(run.results, {label.id: label for label in labelled})
-    thresholds = pilot_mod.calibrate_thresholds(score["reliability"])
+def _payload(conn, run: pilot_mod.PilotRun, cfg, corpus_size: int | None) -> dict:
+    """Assemble the five-component label-free gate from the live catalog (read-only)."""
+    cov = coverage_mod.tier1_coverage(conn)  # component 2 (FR-C2)
+    fit = coverage_mod.taxonomy_fit_report(conn)  # component 3 (taxonomy-fit)
+    skip_thr = _skip_threshold(cfg)
+    skip_check = pilot_mod.structural_skip_check(conn, skip_thr)  # component 4 (G1)
+    agreement = pilot_mod.score_rule_agreement(conn)  # component 5 (selection only)
+    thresholds = pilot_mod.calibrate_thresholds(agreement["reliability"])
     corpus = int(corpus_size) if corpus_size else run.object_count
-    projection = pilot_mod.project_nfr7(
+    projection = pilot_mod.project_nfr7(  # component 1 (NFR-7)
         run.tokens_per_sec, corpus, run.tokens_per_object
     )
     return {
         "object_count": run.object_count,
-        "scored": len(run.results),
         "tokens_per_sec": run.tokens_per_sec,
-        "selection_false_skips": score["selection_false_skips"],
-        "selection_bar_pass": score["selection_false_skips"] == 0,
-        "placement_total": score["placement_total"],
-        "placement_correct": score["placement_correct"],
-        "placement_accuracy": score["placement_accuracy"],
-        "placement_bar_pass": score["placement_accuracy"]
-        >= pilot_mod.PLACEMENT_TARGET_ACCURACY,
+        # component 2 — FR-C2 coverage
+        "coverage_pct": cov["coverage_pct"],
+        "coverage_meets_target": cov["meets_target"],
+        # component 3 — taxonomy-fit (the label-free placement-quality signal)
+        "poorly_fitting": fit["poorly_fitting"],
+        # component 4 — structural zero-unreviewed-skip (G1)
+        "unreviewed_low_conf_skips": skip_check["unreviewed_low_conf_skips"],
+        "skip_check_pass": skip_check["passes"],
+        "skip_threshold": skip_check["skip_threshold"],
+        # component 5 — selection rule-agreement on the decidable subset
+        "decidable_subset": agreement["total"],
+        "agreement": agreement["agree"],
+        "agreement_rate": agreement["agreement_rate"],
+        # calibrated thresholds (selection from the curve; placement pinned)
         "selection_skip_min_confidence": thresholds["selection_skip_min_confidence"],
         "placement_min_confidence": thresholds["placement_min_confidence"],
+        # component 1 — NFR-7 projection
         "projected_wall_clock_hours": projection["projected_wall_clock_hours"],
         "nfr7_ceiling_hours": projection["nfr7_ceiling_hours"],
         "within_nfr7": projection["within_nfr7"],
         "corpus_size": projection["corpus_size"],
-        "reliability": score["reliability"],
+        "reliability": agreement["reliability"],
     }
 
 
 def _render(payload: dict) -> list[str]:
-    """Render the pilot report as a plain block (M0/M1 terminal-first ethos)."""
+    """Render the label-free gate as a plain block (M0/M1 terminal-first ethos)."""
     lines: list[str] = []
     lines.append(
-        f"Pilot: {payload['scored']} labelled object(s) scored "
-        f"(catalog Tier-2 population: {payload['object_count']})."
+        f"Label-free M2 gate over the live catalog "
+        f"(Tier-2 population: {payload['object_count']} object(s))."
+    )
+    # component 2
+    lines.append(
+        f"FR-C2 coverage: {payload['coverage_pct']:.1f}% Tier-1 — "
+        f"{'PASS' if payload['coverage_meets_target'] else 'FAIL'} (target ≥80%)."
+    )
+    # component 3
+    lines.append(
+        f"Taxonomy-fit (placement quality): {payload['poorly_fitting']} placement(s) "
+        "at a top-level bucket only → needs_review (D3-13)."
+    )
+    # component 4
+    lines.append(
+        f"G1 zero-unreviewed-skip: {payload['unreviewed_low_conf_skips']} LLM skip(s) "
+        f"accepted below confidence {payload['skip_threshold']:.2f} — "
+        f"{'PASS' if payload['skip_check_pass'] else 'FAIL'} (must be ZERO)."
+    )
+    # component 5
+    rate = payload["agreement_rate"]
+    lines.append(
+        f"Selection rule-agreement (decidable subset, {payload['decidable_subset']} "
+        f"object(s)): {rate * 100:.1f}% of LLM verdicts agree with the Tier-1 rule."
     )
     lines.append(
-        f"D3-10 selection bar: {payload['selection_false_skips']} unreviewed "
-        f"false-skip(s) — {'PASS' if payload['selection_bar_pass'] else 'FAIL'} "
-        "(must be ZERO)."
+        "Calibrated thresholds: "
+        f"selection_skip_min_confidence={payload['selection_skip_min_confidence']:.2f} "
+        "(from the selection curve), "
+        f"placement_min_confidence={payload['placement_min_confidence']:.2f} "
+        "(conservative default — placement judged by taxonomy-fit)."
     )
-    lines.append(
-        f"D3-10 placement bar: {payload['placement_accuracy'] * 100:.1f}% correct "
-        f"bucket ({payload['placement_correct']}/{payload['placement_total']}) — "
-        f"{'PASS' if payload['placement_bar_pass'] else 'FAIL'} (target "
-        f"{pilot_mod.PLACEMENT_TARGET_ACCURACY * 100:.0f}%)."
-    )
-    lines.append(
-        "D3-11 calibrated thresholds: "
-        f"selection_skip_min_confidence={payload['selection_skip_min_confidence']:.2f}, "
-        f"placement_min_confidence={payload['placement_min_confidence']:.2f}."
-    )
+    # component 1
     hours = payload["projected_wall_clock_hours"]
     if hours is None:
         lines.append(
@@ -165,23 +190,17 @@ def _run_feedback(config_path: str | None, json_output: bool) -> list[str]:
 
 def run(
     config_path: str | None,
-    labelled_path: str | None = None,
     *,
     json_output: bool = False,
     corpus_size: int | None = None,
     feedback: bool = False,
 ) -> list[str]:
-    """Run the pilot over the labelled slice; report the D3-10 bars, D3-11
-    thresholds, and the NFR-7 projection (plain table / ``--json``). With
-    ``feedback=True``, mine manual corrections into exemplars + candidate rules
-    (FR-C7) instead."""
+    """Run the label-free M2 gate over the live catalog; report the five components
+    (coverage, taxonomy-fit, zero-unreviewed-skip, selection rule-agreement, NFR-7)
+    plus the calibrated thresholds (plain table / ``--json``). With ``feedback=True``,
+    mine manual corrections into exemplars + candidate rules (FR-C7) instead."""
     if feedback:
         return _run_feedback(config_path, json_output)
-    if not labelled_path:
-        raise click.ClickException(
-            "pilot needs a labelled slice: 'pilot --labelled <path.json>'."
-        )
-    labelled = _load_labelled(labelled_path)
 
     cfg, conn = open_catalog(config_path)
     try:
@@ -189,11 +208,11 @@ def run(
             provider = llm.get_provider(cfg)
         except llm.LLMConfigError as exc:
             raise click.ClickException(str(exc)) from exc
-        run_result = pilot_mod.run_pilot(conn, provider, labelled, cfg)
+        run_result = pilot_mod.run_pilot(conn, provider, cfg)
+        payload = _payload(conn, run_result, cfg, corpus_size)
     finally:
         conn.close()
 
-    payload = _payload(run_result, labelled, corpus_size)
     if json_output:
         return [json.dumps(payload)]
     return _render(payload)

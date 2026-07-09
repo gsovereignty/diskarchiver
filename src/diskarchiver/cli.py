@@ -393,13 +393,6 @@ def classify(
 
 @main.command()
 @click.option(
-    "--labelled",
-    "labelled_path",
-    type=click.Path(dir_okay=False, path_type=str),
-    default=None,
-    help="Path to the labelled-slice JSON (the 1k-object M2 gate set). [FR-C7/NFR-7]",
-)
-@click.option(
     "--corpus-size",
     "corpus_size",
     type=int,
@@ -425,18 +418,17 @@ def classify(
 @click.pass_context
 def pilot(
     ctx: click.Context,
-    labelled_path: str | None,
     corpus_size: int | None,
     feedback: bool,
     json_output: bool,
 ) -> None:
-    """Run the 1k-object pilot (D3-10 bars, D3-11 thresholds, NFR-7) or mine FR-C7 feedback."""
+    """Run the label-free M2 gate (coverage, taxonomy-fit, zero-unreviewed-skip,
+    selection rule-agreement, NFR-7) or mine FR-C7 feedback."""
     from .commands import pilot as impl
 
     _echo(
         impl.run(
             ctx.obj[CONFIG_OBJ_KEY],
-            labelled_path,
             json_output=json_output,
             corpus_size=corpus_size,
             feedback=feedback,
