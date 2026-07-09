@@ -103,6 +103,8 @@ Recent decisions affecting current work:
 
 - 2026-07-08 — Pre-scan survey to flag large dirs/files for exclusion (general): metadata-only survey pass before the real scan, surfacing biggest subtrees/files as `--exclude` candidates.
 - 2026-07-08 — Health-halted scan should be resumable, not a full re-hash (general): `halted-health` generations aren't resume-eligible, so re-scan re-hashes everything; make them continue from the frontier like `interrupted`.
+- 2026-07-09 — Bounded Tier-2 sample dry-run against live MLX for a real coverage number (general): few-hundred-object Tier-2 pass to exercise disposition+placement end-to-end (full 65k ≈ 36h); yields a non-vacuous FR-C2 coverage %.
+- 2026-07-09 — Build a labelled pilot slice from the ADATA corpus and run pilot (general): scaffold slice generator from catalog_adata.sqlite, human-label gold, run `pilot --labelled` (M2 gate artifact / HUMAN-UAT item 1).
 
 ### Blockers/Concerns
 
