@@ -48,12 +48,20 @@ def _echo(lines: list[str]) -> None:
 
 
 @main.command()
-@click.argument("path", type=click.Path(exists=True, file_okay=False))
-@click.argument("description")
+@click.argument("path", required=False)
+@click.argument("description", required=False)
 @click.option("--slug", default=None, help="Permanent human slug (auto-suggested if omitted).")
 @click.pass_context
-def register(ctx: click.Context, path: str, description: str, slug: str | None) -> None:
-    """Register a volume: capture identity + a mandatory physical description (FR-D1/D2)."""
+def register(
+    ctx: click.Context, path: str | None, description: str | None, slug: str | None
+) -> None:
+    """Register a volume (FR-D1/D2).
+
+    With no PATH, enumerates the mounted candidate volumes and presents an
+    interactive numbered picker. Supplying ``register <path> "<description>"``
+    (the scripting escape) registers that exact mount non-interactively. A missing
+    physical description is prompted for; an empty description is refused (FR-D1).
+    """
     from .commands import register as impl
 
     _echo(impl.run(ctx.obj[CONFIG_OBJ_KEY], path, description, slug))

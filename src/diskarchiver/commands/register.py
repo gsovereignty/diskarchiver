@@ -93,16 +93,64 @@ def create_drive(
     return device_id, drive_id, chosen
 
 
-def run(config_path: str | None, path: str, description: str, slug: str | None) -> list[str]:
+def _pick_volume(candidates: list) -> object:
+    """Render the numbered candidate picker and return the selected candidate (FR-D2).
+
+    One row per candidate showing the distinguishing columns — mount, label,
+    fs_type, capacity, free space and media_kind — then a 1-based bounded prompt.
+    """
+    click.echo("Mounted candidate volumes:")
+    for i, cand in enumerate(candidates, start=1):
+        ident = cand.identity
+        click.echo(
+            f"  {i}. {cand.mount}  "
+            f"label={ident.label}  fs={ident.fs_type}  "
+            f"capacity={ident.capacity_bytes}  free={ident.free_bytes}  "
+            f"media={ident.media_kind}"
+        )
+    index = click.prompt(
+        "Select a volume to register",
+        type=click.IntRange(1, len(candidates)),
+    )
+    return candidates[index - 1]
+
+
+def run(
+    config_path: str | None,
+    path: str | None,
+    description: str | None,
+    slug: str | None,
+) -> list[str]:
     _ = __version__  # tool version reserved for future event detail
     cfg, conn = open_catalog(config_path)
     try:
         platform = resolve_platform()
-        identity = platform.volume_identity(path)
+
+        if path is None:
+            # Interactive-by-default: enumerate mounted candidates (READ-ONLY,
+            # DD-11 — no /Volumes handling here) and let the user pick one, reusing
+            # the enumerated identity (no second probe → one identity definition).
+            candidates = platform.list_volumes()
+            if not candidates:
+                raise click.ClickException(
+                    "no candidate volumes are mounted — plug in / mount a drive "
+                    "and try again, or pass an explicit mount path "
+                    '(register <path> "<description>").'
+                )
+            selected = _pick_volume(candidates)
+            identity = selected.identity
+            chosen_mount = selected.mount
+        else:
+            # Explicit-path scripting escape: unchanged behavior.
+            identity = platform.volume_identity(path)
+            chosen_mount = path
+
+        if description is None:
+            description = click.prompt("Physical description for this drive")
 
         device_id, _drive_id, chosen = create_drive(conn, identity, description, slug)
 
-        events.emit(conn, "register-path", chosen, {"path": os.fspath(path)})
+        events.emit(conn, "register-path", chosen, {"path": os.fspath(chosen_mount)})
         conn.commit()
 
         return [
