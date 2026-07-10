@@ -11,25 +11,27 @@ retired (G1).
 the original "Vertical MVP / walking skeleton" mode). Each layer is one stage of the data
 pipeline, built and run to completion **across the whole corpus** before the next stage begins.
 A layer's gate is *corpus-wide stage completion with stable output*, not a demonstrable
-end-to-end milestone. The layer order follows the data dependencies:
+end-to-end milestone. The layer order follows the data dependencies. On 2026-07-10 (quick
+260710-k1r) a verification reset voided all prior completion claims and inserted Catalogue as its
+own layer L2, renumbering to 13 layers.
 
 ```
-L1 scan → L2 lock units → L3 select → L4 dedup → L5 ingest(CAS) → L6 classify-rules
-   → L7 classify-LLM → L8 plan → L9 materialize → L10 verify/retire → L11 watch
-   → L12 photos (stretch)
+L1 scan → L2 catalogue → L3 lock units → L4 select → L5 dedup → L6 ingest(CAS)
+   → L7 classify-rules → L8 classify-LLM → L9 plan → L10 materialize → L11 verify/retire
+   → L12 living archive → L13 photos (stretch)
 ```
 
-SPEC §15 milestones map onto layers as: M0→L1 · M1→L3/L4/L5 · M2→L6/L7 · M3→L8/L9 ·
-M4→L12 (stretch) · M5→L10 · M6→L11. L2 (Unit lock-in) is net-new scope (FR-U1).
-G1 "retire a drive with proof" first exists at L10 — accepted trade-off for a single-user
+SPEC §15 milestones map onto layers as: M0→L1 · M1→L4/L5/L6 · M2→L7/L8 · M3→L9/L10 ·
+M4→L13 (stretch) · M5→L11 · M6→L12. L2 (Catalogue) and L3 (Unit lock-in) are net-new scope.
+G1 "retire a drive with proof" first exists at **L11** — accepted trade-off for a single-user
 campaign; the FR-C8 estimator / NFR-7 projection / pilot mechanisms remain as intra-layer
 gates against wasted full-corpus compute, and a canary-drive smoke pass may be run through
 all layers before committing any expensive full-corpus run.
 
-**History note:** L1 was completed as Phase 1 (M0) and L6/L7 were completed (provisionally)
-as Phase 3 (M2) under the previous structure. Completed work is preserved as-is, not
-re-opened. L6/L7 ran against the raw catalog *before* L2–L5 existed and are marked
-**provisional — re-run against L5's CAS keep-set** once L2–L5 land.
+**History note:** L1 was executed as Phase 1 (M0) and the old Classify layers were executed as
+Phase 3 (M2) under the previous structure; that code is preserved as UNVERIFIED inventory, NOT
+progress. The 2026-07-10 reset (quick 260710-k1r) voids all prior completion/verification
+claims; every layer re-verifies from scratch under its corpus-wide gate.
 
 ## Layers
 
@@ -40,22 +42,23 @@ re-opened. L6/L7 ran against the raw catalog *before* L2–L5 existed and are ma
 
 Decimal layers appear between their surrounding integers in numeric order.
 
-- [x] **L1: Scan + Catalog** *(was Phase 1 / M0)* - Read-only resumable scan + BLAKE3 catalog with mandatory human drive identification, health monitoring, and status (11 plans; verified 13/14 must-haves, 2 hardware-gated items tracked in 01-HUMAN-UAT.md) (completed 2026-07-06)
-- [ ] **L2: Unit lock-in** *(NEW scope, FR-U1)* - Structural-unit detection (codebases, bundles, containers, TM trees, companion micro-units) + human lock gate; locked units are never split downstream
-- [ ] **L3: Select** *(M1 part)* - keep/skip verdict for every catalogued object, unit keep-dominance, sensitive/TM forced-keep, junk filter; scan-kind vocab reconciliation + metadata/EXIF pass
-- [ ] **L4: Dedup** *(M1 part)* - Unit-aware unique-object analysis + cross-drive novelty/dupes reporting
-- [ ] **L5: Ingest / CAS** *(M1 part)* - Copy the unique keep-set into content-addressed storage with write-path verification
-- [ ] **L6: Classify — algorithmic** *(was Phase 3 / M2 part)* - Tier-1 deterministic placement rules + taxonomy (**Done, provisional** — 0%-coverage kind-vocab blocker; re-run against L5 keep-set)
-- [ ] **L7: Classify — LLM** *(was Phase 3 / M2 part)* - Tier-2 local-only LLM remainder (**Done, provisional** — live dry-run proven 300/300; label-free gate run + NFR-11 parity pending; re-run against L5 keep-set)
-- [ ] **L8: Plan** *(M3 part)* - Compile approved classifications into a reviewed, diffable, human-approved move-plan
-- [ ] **L9: Materialize** *(M3 part)* - Verified, metadata-preserving, tool-independent archive materialized by atomic rename; locked units placed intact
-- [ ] **L10: Verify + Retire** *(M5)* - Machine-checkable per-drive verification proofs and drive retirement with certificates
-- [ ] **L11: Living Archive** *(M6)* - Continuous crash-safe INGEST watcher, scheduled integrity sweeps, cross-OS CI
-- [ ] **L12: Photos** *(M4 — STRETCH)* - Date-organized memories reorganization (in-archive migration, no re-staging); optional Immich library
+- [ ] **L1: Scan + Catalog** *(was Phase 1 / M0 — code built, unverified inventory)* - Read-only resumable scan + BLAKE3 catalog with mandatory human drive identification, health monitoring, and status (11 plans executed previously; verification VOID — re-verify from scratch)
+- [ ] **L2: Catalogue** *(NEW — enrichment + validation gate)* - Reconcile scan-kind vocabulary with the Tier-1 rule packs, run a full EXIF/metadata pass over every row, complete inline content signals; machine-checkable catalog-completeness gate
+- [ ] **L3: Unit lock-in** *(was L2; net-new scope, FR-U1)* - Structural-unit detection (codebases, bundles, containers, TM trees, companion micro-units) + human lock gate; locked units are never split downstream
+- [ ] **L4: Select** *(was L3; M1 part — code built as Phase 2, unverified)* - keep/skip verdict for every catalogued object, unit keep-dominance, sensitive/TM forced-keep, junk filter
+- [ ] **L5: Dedup** *(was L4; M1 part — code built as Phase 2, unverified)* - Unit-aware unique-object analysis + cross-drive novelty/dupes reporting
+- [ ] **L6: Ingest / CAS** *(was L5; M1 part — code built as Phase 2, unverified)* - Copy the unique keep-set into content-addressed storage with write-path verification
+- [ ] **L7: Classify — algorithmic** *(was L6; Phase 3 / M2 part — code built, unverified)* - Tier-1 deterministic placement rules + taxonomy
+- [ ] **L8: Classify — LLM** *(was L7; Phase 3 / M2 part — code built, unverified)* - Tier-2 local-only LLM remainder
+- [ ] **L9: Plan** *(was L8; M3 part)* - Compile approved classifications into a reviewed, diffable, human-approved move-plan
+- [ ] **L10: Materialize** *(was L9; M3 part)* - Verified, metadata-preserving, tool-independent archive materialized by atomic rename; locked units placed intact
+- [ ] **L11: Verify + Retire** *(was L10; M5)* - Machine-checkable per-drive verification proofs and drive retirement with certificates
+- [ ] **L12: Living Archive** *(was L11; M6)* - Continuous crash-safe INGEST watcher, scheduled integrity sweeps, cross-OS CI
+- [ ] **L13: Photos** *(was L12; M4 — STRETCH)* - Date-organized memories reorganization (in-archive migration, no re-staging); optional Immich library
 
 ## Layer Details
 
-### L1: Scan + Catalog *(was Phase 1: Walking Skeleton / M0)*
+### L1: Scan + Catalog *(was Phase 1: Walking Skeleton / M0 — executed 2026-07-06 as Phase 1; verification VOID 2026-07-10)*
 
 **Goal**: Scan real drives read-only into a resumable BLAKE3 catalog, gated by mandatory human drive identification and drive-health monitoring, with a global status view.
 **Depends on**: Nothing (first layer)
@@ -69,63 +72,78 @@ Decimal layers appear between their surrounding integers in numeric order.
   4. Two real drives scan concurrently sustaining sequential read speed (≥250 MB/s USB3 SSD); a SMART fault at attach or a read-error storm halts reads and flags the device `suspect`, resumable only via explicit `--accept-risk` (FR-D5, NFR-3).
   5. `status` shows drives by lifecycle stage, byte counts, and health flags; every mutating operation is JSONL-logged and recorded in the catalog `events` table (FR-R1/R2).
 
-**Plans**: 11 plans (7 original + 3 gap-closure from verification + 1 review gap-closure)
+**Plans**: 11 plans executed previously as Phase 1 — verification VOID (only scan exercised; catalog contents were never validated). Historical inventory below, NOT progress.
 **Wave 1**
 
-- [x] 01-01-PLAN.md — Skeleton A: uv scaffold + CLI group (--config) + WAL SQLite catalog (single-writer, §10, binding + free-space columns) + Platform adapter (identity incl free space)
+- [ ] 01-01-PLAN.md — Skeleton A: uv scaffold + CLI group (--config) + WAL SQLite catalog (single-writer, §10, binding + free-space columns) + Platform adapter (identity incl free space)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [x] 01-02-PLAN.md — Skeleton B: thin scan pipeline + wired register/attach/scan/status (slug override, free space, persisted binding, --config) → real BLAKE3 hash, e2e GREEN
+- [ ] 01-02-PLAN.md — Skeleton B: thin scan pipeline + wired register/attach/scan/status (slug override, free space, persisted binding, --config) → real BLAKE3 hash, e2e GREEN
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [x] 01-03-PLAN.md — Identity gate: mandatory human attach (confirm/correct/new) + physical description + persisted binding resolved by scan + contradiction blocking (FR-D1/D3/D3a)
+- [ ] 01-03-PLAN.md — Identity gate: mandatory human attach (confirm/correct/new) + physical description + persisted binding resolved by scan + contradiction blocking (FR-D1/D3/D3a)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [x] 01-04-PLAN.md — Drive health: SMART tri-state at attach + two-profile read-error/latency monitor + suspect halt + session-scoped --accept-risk waiver (FR-D5)
+- [ ] 01-04-PLAN.md — Drive health: SMART tri-state at attach + two-profile read-error/latency monitor + suspect halt + session-scoped --accept-risk waiver (FR-D5)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [x] 01-05-PLAN.md — Walk fidelity + inline content signals: NFC+raw path/flags/birthtime + MIME/EXIF/encoding (FR-S1/S5)
+- [ ] 01-05-PLAN.md — Walk fidelity + inline content signals: NFC+raw path/flags/birthtime + MIME/EXIF/encoding (FR-S1/S5)
 
 **Wave 6** *(blocked on Wave 5 completion)*
 
-- [x] 01-06-PLAN.md — Resumable scan: kill-9 resume + read-error capture + NFR-1 no-source-write audit + caffeinate wrap (FR-S3/S4, NFR-1/2/9)
+- [ ] 01-06-PLAN.md — Resumable scan: kill-9 resume + read-error capture + NFR-1 no-source-write audit + caffeinate wrap (FR-S3/S4, NFR-1/2/9)
 
 **Wave 7** *(blocked on Wave 6 completion)*
 
-- [x] 01-07-PLAN.md — Status dashboard + FR-R2 JSONL/events audit trail + NFR-3 concurrent-drive throughput benchmark (FR-R1/R2, NFR-3)
+- [ ] 01-07-PLAN.md — Status dashboard + FR-R2 JSONL/events audit trail + NFR-3 concurrent-drive throughput benchmark (FR-R1/R2, NFR-3)
 
 #### Gap Closure *(verification found 3 blocker/partial gaps; plans 01-08..01-10)*
 
 **Gap-Closure Wave 1** *(01-08 and 01-10 touch disjoint files — run concurrently)*
 
-- [x] 01-08-PLAN.md — Gap #1: walk-time `stat()` failure recorded as a durable files.error row and never aborts the scan; poison file becomes a resume-skip member; escaping exception leaves scans row resumable (FR-S4, FR-S1, NFR-2)
-- [x] 01-10-PLAN.md — Gap #3: resolve the backing `/dev` device node before SMART probe so a real prefail is observable on macOS; end-to-end prefail gate flags suspect + blocks scan without --accept-risk (FR-D5)
+- [ ] 01-08-PLAN.md — Gap #1: walk-time `stat()` failure recorded as a durable files.error row and never aborts the scan; poison file becomes a resume-skip member; escaping exception leaves scans row resumable (FR-S4, FR-S1, NFR-2)
+- [ ] 01-10-PLAN.md — Gap #3: resolve the backing `/dev` device node before SMART probe so a real prefail is observable on macOS; end-to-end prefail gate flags suspect + blocks scan without --accept-risk (FR-D5)
 
 **Gap-Closure Wave 2** *(01-09 shares commands/scan.py with 01-08 — blocked on 01-08)*
 
-- [x] 01-09-PLAN.md — Gap #2: fail-fast CatalogWriter (observable thread death, timeout-based submit, non-blocking close) + scan-command failure surfaced as ClickException with scans row left resumable — no silent row loss, no indefinite hang (NFR-2)
+- [ ] 01-09-PLAN.md — Gap #2: fail-fast CatalogWriter (observable thread death, timeout-based submit, non-blocking close) + scan-command failure surfaced as ClickException with scans row left resumable — no silent row loss, no indefinite hang (NFR-2)
 
 #### Review Gap Closure *(01-REVIEW.md WR-02/WR-03 — developer elected to close before phase done)*
 
 **Review Gap-Closure Wave 1**
 
-- [x] 01-11-PLAN.md — WR-02: scans.errors/files_seen derived from committed truth so a resumed generation's reported tally matches the files table (G1 proof); WR-03: an unreadable directory (scandir EACCES / dir-stat failure) recorded as a durable files.error row instead of silently vanishing, closing the file-vs-directory FR-S4 asymmetry (FR-S4, FR-S1, FR-R1, NFR-2)
+- [ ] 01-11-PLAN.md — WR-02: scans.errors/files_seen derived from committed truth so a resumed generation's reported tally matches the files table (G1 proof); WR-03: an unreadable directory (scandir EACCES / dir-stat failure) recorded as a durable files.error row instead of silently vanishing, closing the file-vs-directory FR-S4 asymmetry (FR-S4, FR-S1, FR-R1, NFR-2)
 
-### L2: Unit lock-in *(NEW)*
+### L2: Catalogue *(NEW — enrichment + validation gate)*
+
+**Goal**: Enrich every catalogued row to the completeness downstream stages require, and prove it with a machine-checkable catalog-completeness gate. Reconcile the scan-kind vocabulary with the Tier-1 rule packs, run a full EXIF/metadata pass over every row, and finish all inline content signals — so no later stage is blocked by missing catalog data. (This is the old Select-gate reconciliation work pulled forward and made first-class.)
+**Depends on**: L1
+**Requirements**: validation gate — no net-new FR ID. Owns the corpus-wide completeness of FR-S5's content signals (inline capture stays at L1), the scan-kind ↔ rule-pack vocabulary reconciliation that unblocks L7's ≥80% coverage, and the EXIF-date prerequisite for FR-F1 (L13).
+**Success Criteria** (what must be TRUE):
+
+  1. Scan-kind vocabulary reconciled with the Tier-1 rule-pack keys (image_raster/image_raw/exif_camera, audio+music_tags, docs_*, archives|disk_images, …) — every catalogued file's kind maps into a rule-pack category; the 0%-Tier-1-coverage vocab mismatch (the top M2 blocker) is closed at the catalog level.
+  2. A full EXIF/metadata pass has run over every eligible row (not just the ~1,418/89,426 sampled at scan) so EXIF dates, camera signals, and content signals are populated corpus-wide.
+  3. A machine-checkable catalog-completeness check is the layer gate: every row is either fully enriched or explicitly flagged (kind-known, signals-attempted), and the gate reports zero silently-incomplete rows.
+  4. Catalogue is re-runnable and stable: a re-run over an unchanged catalog produces identical enrichment output and gate result.
+
+**Plans**: TBD
+
+### L3: Unit lock-in *(was L2; net-new scope, FR-U1)*
 
 **Goal**: Identify every directory tree that must retain its complete internal structure — codebases, macOS bundles, containers, Time Machine sets, companion-file micro-units — propose them ranked, and have the human **lock** them before any downstream stage can split them.
-**Depends on**: L1
+**Depends on**: L2
 **Requirements**: FR-U1 (new), FR-S7, FR-S8, FR-S12, FR-F2 (as companion micro-units)
+*(bundle/TM/container detection code built previously as Phase 2 / M1 — see .planning/phases/02-disposition-ingest-dedup-m1/ (15 plans); UNVERIFIED inventory, not progress. FR-U1 lock machinery is net-new.)*
 **Semantics** ("never deduped apart" = four guarantees; storage is NOT one of them):
 
   - Storage unchanged: CAS stores one blob per hash regardless.
-  - Selection (L3): a file inside a kept unit cannot be skipped because its content exists elsewhere — the unit's keep verdict dominates (extends Q-20 keep-dominance to all locked units).
-  - Dedup accounting (L4): unit-internal files count as part of the unit, not free-floating dupes; whole-unit duplication still detected via `tree_hash`.
-  - Placement (L8/L9): the unit's full internal tree is reproduced at its archive location; duplicate content needed both inside a unit and standalone is placed twice — first by atomic rename, subsequent by re-hashed copy (the existing FR-P4 mechanism).
+  - Selection (L4): a file inside a kept unit cannot be skipped because its content exists elsewhere — the unit's keep verdict dominates (extends Q-20 keep-dominance to all locked units).
+  - Dedup accounting (L5): unit-internal files count as part of the unit, not free-floating dupes; whole-unit duplication still detected via `tree_hash`.
+  - Placement (L9/L10): the unit's full internal tree is reproduced at its archive location; duplicate content needed both inside a unit and standalone is placed twice — first by atomic rename, subsequent by re-hashed copy (the existing FR-P4 mechanism).
 
 **Success Criteria** (what must be TRUE):
 
@@ -133,28 +151,29 @@ Decimal layers appear between their surrounding integers in numeric order.
   2. High-confidence classes (VCS roots, bundles, TM) auto-lock by rule; ambiguous trees go to a ranked human review list with bulk approve — every auto-lock rule's output and every human decision is recorded (G5: tool proposes, human disposes).
   3. Nesting rule enforced: **outermost lock wins** for placement; inner units are recorded but travel with their parent (decided 2026-07-10).
   4. Locks recorded in the catalog (`tree_instances`, keyed by `tree_hash`) — re-runnable and auditable; a re-run proposes no new un-reviewed candidates.
-  5. No downstream stage (L3 select, L4 dedup, L8/L9 plan/materialize) can split a locked unit.
+  5. No downstream stage (L4 select, L5 dedup, L9/L10 plan/materialize) can split a locked unit.
 
 **Plans**: TBD
 
-### L3: Select *(M1 part)*
+### L4: Select *(was L3; M1 part)*
 
-**Goal**: Decide keep/skip for every catalogued object — catalog-only, cheap, honoring unit keep-dominance — and complete the enrichment pass that unblocks L6's re-run.
-**Depends on**: L2
+**Goal**: Decide keep/skip for every catalogued object — catalog-only, cheap, honoring unit keep-dominance.
+**Depends on**: L3
+*(code built previously as Phase 2 / M1 — .planning/phases/02-disposition-ingest-dedup-m1/ (15 plans); UNVERIFIED inventory, not progress.)*
 **Requirements**: FR-C9, FR-S6, FR-S11, FR-D4, FR-R4
 **Success Criteria** (what must be TRUE):
 
-  1. Tier-1 selection assigns `keep`/`skip:<reason>` to every catalogued object; junk auto-skips (FR-S6); sensitive material (wallets/keys/seed phrases) always forces `keep` and dominates skip (FR-S11); Time Machine trees and all locked units honor keep-dominance (FR-C9, L2 semantics).
-  2. Scan-kind vocabulary reconciled with the Tier-1 rule-pack + metadata/EXIF enrichment pass done — so L6's re-run can hit its ≥80% coverage target and L12 has EXIF dates available (the top M2 blocker, and the EXIF carve-out for photos-as-stretch).
-  3. Lifecycle transitions (`registered→scanned→…`) timestamped in the event log (FR-D4, FR-R4).
-  4. Selection is re-runnable and stable: a re-run over an unchanged catalog produces identical verdicts.
+  1. Tier-1 selection assigns `keep`/`skip:<reason>` to every catalogued object; junk auto-skips (FR-S6); sensitive material (wallets/keys/seed phrases) always forces `keep` and dominates skip (FR-S11); Time Machine trees and all locked units honor keep-dominance (FR-C9, L3 semantics).
+  2. Lifecycle transitions (`registered→scanned→…`) timestamped in the event log (FR-D4, FR-R4).
+  3. Selection is re-runnable and stable: a re-run over an unchanged catalog produces identical verdicts.
 
 **Plans**: TBD
 
-### L4: Dedup *(M1 part)*
+### L5: Dedup *(was L4; M1 part)*
 
 **Goal**: Compute the unit-aware unique-object set and cross-drive novelty/duplication reports over the whole corpus.
-**Depends on**: L3
+**Depends on**: L4
+*(code built previously as Phase 2 / M1 — .planning/phases/02-disposition-ingest-dedup-m1/; UNVERIFIED inventory, not progress.)*
 **Requirements**: FR-Q1, FR-Q2, FR-Q3, FR-S9, NFR-4
 **Success Criteria** (what must be TRUE):
 
@@ -165,10 +184,11 @@ Decimal layers appear between their surrounding integers in numeric order.
 
 **Plans**: TBD
 
-### L5: Ingest / CAS *(M1 part)*
+### L6: Ingest / CAS *(was L5; M1 part)*
 
 **Goal**: Copy exactly the unique keep-set into content-addressed storage with write-path verification — the corpus's one expensive bus-crossing.
-**Depends on**: L4
+**Depends on**: L5
+*(code built previously as Phase 2 / M1 — .planning/phases/02-disposition-ingest-dedup-m1/; UNVERIFIED inventory, not progress.)*
 **Requirements**: FR-I1, FR-I2, FR-I3, FR-I4, FR-I5, FR-I6, FR-I7, FR-I8, NFR-5, NFR-10, NFR-13
 **Success Criteria** (what must be TRUE):
 
@@ -179,47 +199,47 @@ Decimal layers appear between their surrounding integers in numeric order.
 
 **Plans**: TBD
 
-### L6: Classify — algorithmic *(was Phase 3 / M2, Tier-1 half)*
+### L7: Classify — algorithmic *(was L6; Phase 3 / M2, Tier-1 half)*
 
 **Goal**: Tier-1 deterministic placement rules + versioned taxonomy cover ≥80% of the unique keep-set, re-runnable and fully audited.
-**Depends on**: L5 (for the honest corpus-wide run; code already built)
+**Depends on**: L6 (for the honest corpus-wide run; code already built)
 **Requirements**: FR-C1, FR-C2, FR-Q4
-**Status**: **Done, provisional** — code-complete and verified as part of Phase 3, but executed against the raw catalog before L2–L5 existed. Blocked at 0% real coverage by the scan-kind/rule-pack vocabulary mismatch (fixed in L3's gate). **Re-run against L5's keep-set required.**
+**Inventory**: code built as Phase 3 (M2), UNVERIFIED — not progress. Ran against the raw catalog before L2–L6 existed; blocked at 0% real Tier-1 coverage by the scan-kind/rule-pack vocab mismatch (now owned by **L2 Catalogue's** gate). Re-verify from scratch against L6's keep-set.
 **Success Criteria** (what must be TRUE):
 
   1. A user-editable versioned taxonomy defines archive structure; Tier-1 deterministic placement rules cover ≥80% of the unique keep-set, are re-runnable and auditable, and every hit records its `rule_id` (FR-C1/C2).
   2. Locked units are classified as single objects (tree verdicts), never member-by-member.
   3. Path-provenance aggregation per object (ranked directory names) is available as a classification input signal (FR-Q4).
 
-### L7: Classify — LLM *(was Phase 3 / M2, Tier-2 half)*
+### L8: Classify — LLM *(was L7; Phase 3 / M2, Tier-2 half)*
 
-**Goal**: Classify the post-L6 remainder via a local-only LLM within the NFR-7 compute ceiling, with full per-classification auditability.
-**Depends on**: L6
+**Goal**: Classify the post-L7 remainder via a local-only LLM within the NFR-7 compute ceiling, with full per-classification auditability.
+**Depends on**: L7
 **Requirements**: FR-C3, FR-C4, FR-C5, FR-C7, NFR-7, NFR-11
 **Optional/stretch**: FR-C8 (run estimator + hard caps; effectively required to enforce NFR-7), FR-S10 (thumbnail sidecars), FR-C6 (vision-assisted image classification), FR-Q5 (catalog subset export)
-**Status**: **Done, provisional** — live dry-run proven (300/300 placed against real MLX); the label-free M2 gate run (NFR-7 projection) and NFR-11 two-adapter parity are pending a manual runtime install, and content excerpts need L5's CAS. **Re-run against L5's keep-set required.**
+**Inventory**: code built as Phase 3 (M2), UNVERIFIED — not progress. Live dry-run proven 300/300 but the label-free gate run (NFR-7) and NFR-11 parity were never completed and content excerpts need L6's CAS. Re-verify from scratch against L6's keep-set.
 **Success Criteria** (what must be TRUE):
 
-  1. Tier-2 local-LLM classification handles the post-L6 remainder in batches over a pluggable local-only provider (OpenAI-compatible + native Ollama); structured per-stage outputs carry confidence, below-threshold routes to a review queue, and low-confidence selections default to `keep` never a silent skip (FR-C3/C4, NFR-11).
+  1. Tier-2 local-LLM classification handles the post-L7 remainder in batches over a pluggable local-only provider (OpenAI-compatible + native Ollama); structured per-stage outputs carry confidence, below-threshold routes to a review queue, and low-confidence selections default to `keep` never a silent skip (FR-C3/C4, NFR-11).
   2. Every classification records tier, `rule_id | model+prompt_version`, `input_digest`, and timestamp (FR-C5).
   3. The label-free gate passes: NFR-7 projection within the ~2-week ceiling + FR-C2 coverage + taxonomy-fit + structural zero-unreviewed-skip + rule-agreement on the decidable selection subset; manual corrections compile into few-shot examples / new rules (FR-C7).
 
-#### Classification plan history *(executed as unified Phase 3 before the relayer; spans L6+L7)*
+#### Classification plan history *(executed as unified Phase 3 before the relayer; verification VOID — historical inventory, not progress; spans L7+L8)*
 
-- [x] 03-01-PLAN.md — Groundwork: categories.yaml→toml (zero-dep loader) + synthetic M1-catalog test fixture
-- [x] 03-02-PLAN.md — Tier-1 placement engine (FR-C2) + FR-Q4 path-provenance
-- [x] 03-04-PLAN.md — llm/ provider layer core (NFR-11 protocol + mock, FR-C4 schema→GBNF/JSON-schema, prompt_version, retry ladder)
-- [x] 03-03-PLAN.md — `classify --tier1` + ≥80% coverage harness + D3-12 taxonomy second-level finalization (FR-C1/C2)
-- [x] 03-05-PLAN.md — Tier-2 orchestration: D3-04 upstream filter + Q-18 batch packer + Q-20 tree-verdict keep-dominance + `classify --tier2` (FR-C3/C4/C5)
-- [x] 03-06-PLAN.md — FR-C8 estimator + hard caps + real localhost-only OpenAI-compat + Ollama adapters (NFR-7 live validation + NFR-11 parity live-proof DEFERRED pending manual install)
-- [x] 03-07-PLAN.md — 1k-object pilot + FR-C7 correction miner (rebuilt label-free by quick 260709-n2p)
-- [x] 03-08-PLAN.md — Vision slice: FR-S10 thumbnails + FR-C6 vision classify (de-scopable)
-- [x] 03-09-PLAN.md — FR-Q5 `export` catalog subsets JSON/CSV + parquet behind optional dep
+- [ ] 03-01-PLAN.md — Groundwork: categories.yaml→toml (zero-dep loader) + synthetic M1-catalog test fixture
+- [ ] 03-02-PLAN.md — Tier-1 placement engine (FR-C2) + FR-Q4 path-provenance
+- [ ] 03-04-PLAN.md — llm/ provider layer core (NFR-11 protocol + mock, FR-C4 schema→GBNF/JSON-schema, prompt_version, retry ladder)
+- [ ] 03-03-PLAN.md — `classify --tier1` + ≥80% coverage harness + D3-12 taxonomy second-level finalization (FR-C1/C2)
+- [ ] 03-05-PLAN.md — Tier-2 orchestration: D3-04 upstream filter + Q-18 batch packer + Q-20 tree-verdict keep-dominance + `classify --tier2` (FR-C3/C4/C5)
+- [ ] 03-06-PLAN.md — FR-C8 estimator + hard caps + real localhost-only OpenAI-compat + Ollama adapters (NFR-7 live validation + NFR-11 parity live-proof DEFERRED pending manual install)
+- [ ] 03-07-PLAN.md — 1k-object pilot + FR-C7 correction miner (rebuilt label-free by quick 260709-n2p)
+- [ ] 03-08-PLAN.md — Vision slice: FR-S10 thumbnails + FR-C6 vision classify (de-scopable)
+- [ ] 03-09-PLAN.md — FR-Q5 `export` catalog subsets JSON/CSV + parquet behind optional dep
 
-### L8: Plan *(M3 part)*
+### L9: Plan *(was L8; M3 part)*
 
-**Goal**: Compile approved classifications into a concrete, deterministic, human-reviewable move-plan — the G5 boundary: this layer proposes, the human disposes, L9 executes.
-**Depends on**: L7
+**Goal**: Compile approved classifications into a concrete, deterministic, human-reviewable move-plan — the G5 boundary: this layer proposes, the human disposes, L10 executes.
+**Depends on**: L8
 **Requirements**: FR-P1, FR-P2, FR-P6
 **Success Criteria** (what must be TRUE):
 
@@ -230,10 +250,10 @@ Decimal layers appear between their surrounding integers in numeric order.
 
 **Plans**: TBD
 
-### L9: Materialize *(M3 part)*
+### L10: Materialize *(was L9; M3 part)*
 
 **Goal**: Materialize the approved plan into a verified, metadata-preserving, tool-independent archive tree by atomic rename — reading only CAS and catalog.
-**Depends on**: L8
+**Depends on**: L9
 **Requirements**: FR-P3, FR-P4, FR-P5, FR-P7, FR-V1, FR-V2, FR-C10, FR-D7, NFR-6
 **Success Criteria** (what must be TRUE):
 
@@ -245,10 +265,10 @@ Decimal layers appear between their surrounding integers in numeric order.
 
 **Plans**: TBD
 
-### L10: Verify + Retire *(M5)*
+### L11: Verify + Retire *(was L10; M5)*
 
 **Goal**: Produce machine-checkable per-drive verification proofs and retire drives with certificates and physical-action checklists.
-**Depends on**: L9 (verified archive)
+**Depends on**: L10 (verified archive)
 **Requirements**: FR-D6, FR-V3, FR-V4, FR-V5, FR-R3
 **Success Criteria** (what must be TRUE):
 
@@ -258,14 +278,14 @@ Decimal layers appear between their surrounding integers in numeric order.
   4. Static HTML reports and per-drive retirement certificates generate and are browsable without the tool (FR-R3).
   5. An optional random-sample byte-compare of k files per drive passes at retirement (FR-V5).
 
-**Note**: drives may be retired before L12 (Photos) runs — safe because everything L12 needs (EXIF dates from L3's metadata pass; companion micro-units locked at L2) is already in the catalog/CAS by L10.
+**Note**: drives may be retired before L13 (Photos) runs — safe because everything L13 needs (EXIF dates from L2 Catalogue's metadata pass; companion micro-units locked at L3) is already in the catalog/CAS by L11.
 
 **Plans**: TBD
 
-### L11: Living Archive *(M6)*
+### L12: Living Archive *(was L11; M6)*
 
 **Goal**: Run the finished archive as a continuous, crash-safe `INGEST/` watcher across macOS/Linux/Windows, with scheduled integrity sweeps and single-binary ergonomics.
-**Depends on**: L9 (materialization/apply), L10 (verification)
+**Depends on**: L10 (materialization/apply), L11 (verification)
 **Requirements**: FR-V6, FR-W1, FR-W2, FR-W3, FR-W4, FR-W5, FR-W6, NFR-8, NFR-12
 **Success Criteria** (what must be TRUE):
 
@@ -277,17 +297,17 @@ Decimal layers appear between their surrounding integers in numeric order.
 
 **Plans**: TBD
 
-### L12: Photos *(M4 — STRETCH)*
+### L13: Photos *(was L12; M4 — STRETCH)*
 
 **Goal**: Reorganize photos and videos into date-structured memories — an in-archive migration (à la FR-D7/P6 machinery), no re-staging — optionally exposed through an external read-only Immich library.
-**Depends on**: L9 (photos already archived in the general taxonomy); safe to run after L10 retirement because its inputs (EXIF dates, companion micro-units) were captured at L2/L3
+**Depends on**: L10 (photos already archived in the general taxonomy); safe to run after L11 retirement because its inputs were captured at L2 Catalogue (EXIF dates) / L3 (companion micro-units)
 **Requirements**: FR-F1, FR-F4 (conditional on Immich opt-in)
 **Optional/stretch**: FR-F3 (Immich external library deploy), FR-F5 (iPhoto/Aperture/Photos library extraction)
-**Note**: FR-F2 (companion pairing) moved to L2 as micro-units — nothing photo-specific remains on the critical path.
+**Note**: FR-F2 (companion pairing) moved to L3 as micro-units — nothing photo-specific remains on the critical path.
 **Success Criteria** (what must be TRUE):
 
   1. Photos and videos materialize under `memories/{photos,videos}/YYYY/YYYY-MM-DD[_event]/` derived from EXIF date → earliest mtime → `date-uncertain/` fallback, including missing/garbage-date corpora (FR-F1).
-  2. Companion micro-units (locked at L2) move together through the reorganization.
+  2. Companion micro-units (locked at L3) move together through the reorganization.
   3. If Immich is opted in, the archive `memories` tree is browsable as an external read-only library and near-duplicate review is exercisable via Immich's duplicate utility (FR-F4, conditional).
 
 **Plans**: TBD
@@ -295,21 +315,22 @@ Decimal layers appear between their surrounding integers in numeric order.
 ## Progress
 
 **Execution Order:**
-Layers execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → (12 stretch)
+Layers execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → (13 stretch)
 
-| Layer | Plans Complete | Status | Completed |
+| Layer | Verified Plans | Status | Completed |
 |-------|----------------|--------|-----------|
-| L1. Scan + Catalog | 11/11 | Complete | 2026-07-06 |
-| L2. Unit lock-in | 0/TBD | Not started — next | - |
-| L3. Select | 0/TBD | Not started | - |
-| L4. Dedup | 0/TBD | Not started | - |
-| L5. Ingest / CAS | 0/TBD | Not started | - |
-| L6. Classify — algorithmic | 9/9 (shared w/ L7, as Phase 3) | Done, provisional (re-run vs L5) | 2026-07-08* |
-| L7. Classify — LLM | 9/9 (shared w/ L6, as Phase 3) | Done, provisional (re-run vs L5; gate pending) | 2026-07-08* |
-| L8. Plan | 0/TBD | Not started | - |
-| L9. Materialize | 0/TBD | Not started | - |
-| L10. Verify + Retire | 0/TBD | Not started | - |
-| L11. Living Archive | 0/TBD | Not started | - |
-| L12. Photos (stretch) | 0/TBD | Not started | - |
+| L1. Scan + Catalog | 0 | Not verified — code exists (Phase 1, 11 plans) UNVERIFIED; re-verify next | - |
+| L2. Catalogue (NEW) | 0 | Not started | - |
+| L3. Unit lock-in | 0 | Not started (FR-U1 net-new; detection code from Phase 2 unverified) | - |
+| L4. Select | 0 | Not started — code exists (Phase 2 / M1) UNVERIFIED | - |
+| L5. Dedup | 0 | Not started — code exists (Phase 2 / M1) UNVERIFIED | - |
+| L6. Ingest / CAS | 0 | Not started — code exists (Phase 2 / M1) UNVERIFIED | - |
+| L7. Classify — algorithmic | 0 | Not started — code exists (Phase 3 / M2) UNVERIFIED | - |
+| L8. Classify — LLM | 0 | Not started — code exists (Phase 3 / M2) UNVERIFIED | - |
+| L9. Plan | 0 | Not started | - |
+| L10. Materialize | 0 | Not started | - |
+| L11. Verify + Retire | 0 | Not started | - |
+| L12. Living Archive | 0 | Not started | - |
+| L13. Photos (stretch) | 0 | Not started | - |
 
-\* Completed as unified Phase 3 (M2) under the previous walking-skeleton structure, against the raw catalog; provisional pending re-run against L5's CAS keep-set and the label-free M2 gate.
+Verification reset 2026-07-10 (quick 260710-k1r): all prior completion/verification claims voided. Executed Phases 1 (11 plans), 2 (.planning/phases/02-disposition-ingest-dedup-m1/, 15 plans) and 3 (9 plans) are preserved as UNVERIFIED inventory, not progress.
