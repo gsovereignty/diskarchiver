@@ -37,6 +37,9 @@ class _MinimalPlatform(base.Platform):
     def volume_identity(self, mount: str):  # pragma: no cover - trivial
         raise NotImplementedError
 
+    def list_volumes(self):  # pragma: no cover - trivial
+        raise NotImplementedError
+
     def mount_source_readonly(self, vol: str):  # pragma: no cover - trivial
         raise NotImplementedError
 
