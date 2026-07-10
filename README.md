@@ -27,6 +27,33 @@ modified.
 
 See `SPEC.md` for the full normative contract.
 
+## Usage
+
+The core loop for bringing a drive into the archive is `register` → `attach` → `scan` → `status`.
+
+```bash
+# 1. Register a drive the first time you see it.
+#    Run it with no path and it lists the currently-mounted volumes and lets you
+#    pick one interactively, then prompts for a physical description:
+uv run diskarchiver register
+#    …or pass the mount path and description explicitly (scripting escape):
+uv run diskarchiver register /Volumes/BACKUP "black WD 1TB, sticker: photos 2013"
+
+# 2. Attach it (every time you plug it in) to confirm identity + bind the mount.
+uv run diskarchiver attach /Volumes/BACKUP
+
+# 3. Scan it read-only into the BLAKE3 catalog (resumable; never writes to the source).
+uv run diskarchiver scan blue-usb-32g
+
+# 4. See the fleet dashboard, or one drive's counts + health.
+uv run diskarchiver status
+uv run diskarchiver status blue-usb-32g
+```
+
+> **Note:** the scan/catalog pipeline (layer L1) is currently *unverified inventory* pending
+> re-verification — see the resume block at the top of this file. Treat these commands as the
+> intended interface, not a proven end-to-end flow.
+
 ## Development
 
 ```bash
