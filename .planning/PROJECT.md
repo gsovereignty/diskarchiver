@@ -35,14 +35,19 @@ Awaiting real-hardware confirmation (code complete, tracked in `01-HUMAN-UAT.md`
 <!-- Current scope. The authoritative, itemized list with stable IDs is REQUIREMENTS.md.
      These are the top-level capability hypotheses. -->
 
-- [ ] Cross-drive exact-content deduplication + provenance/novelty queries (FR-Q*)
-- [ ] Two-tier (rules + local LLM), two-stage (disposition → placement) classification (FR-C*)
-- [ ] Content-addressed staging (CAS) + single-session disposition-gated ingest (FR-I*)
+- [ ] Structural-unit lock-in: trees that must retain complete internal structure (codebases,
+  bundles, TM sets, companion micro-units) detected, human-locked, never split by
+  selection/dedup/materialization (FR-U1 — net-new, added 2026-07-10)
+- [ ] Cross-drive exact-content deduplication + provenance/novelty queries (FR-Q*) — unit-aware
+- [ ] Two-tier (rules + local LLM), two-stage (selection → placement) classification (FR-C*)
+- [ ] Content-addressed staging (CAS) + single-session selection-gated ingest (FR-I*)
 - [ ] Reviewed plan → rename-materialized archive with metadata restoration (FR-P*)
 - [ ] Archive re-verification + per-drive retirement proofs (FR-V*)
-- [ ] Photo pipeline: date-organized memories, companion pairing, optional Immich (FR-F*)
 - [ ] INGEST watcher for continuous ongoing ingest (FR-W*)
 - [ ] Destination-agnostic + cross-OS (macOS primary, Linux/Windows capable) via platform adapter (NFR-10/11/12/13)
+- [ ] *(Stretch, moved 2026-07-10)* Photo pipeline: date-organized memories reorganization,
+  optional Immich (FR-F1/F3/F4/F5) — FR-F2 companion pairing folded into FR-U1 micro-units
+  and stays on the critical path
 
 ### Out of Scope
 
@@ -120,6 +125,8 @@ Awaiting real-hardware confirmation (code complete, tracked in `01-HUMAN-UAT.md`
 | Multi-volume parallelism (DD-10) | N attached volumes = N concurrent pipelines; recovers weeks of elapsed time (G7) | — Pending |
 | Platform abstraction (DD-11) | All OS-specifics behind one interface; pure-portable core (NFR-12) | — Pending |
 | Local LLM only (DD-12) | No content/metadata/telemetry leaves the workstation (A3) | — Pending |
+| Pipeline-stage layered roadmap (2026-07-10, quick 260710-rpl) | Supersedes "Vertical MVP / walking skeleton" mode: 12 layers (scan → unit lock-in → select → dedup → ingest → classify-rules → classify-LLM → plan → materialize → verify/retire → watch → photos-stretch), each gated on corpus-wide stage completion; matches actual execution order (M2 ran before M1) and makes the classify re-run dependency explicit | Adopted |
+| Structural units human-locked before select/dedup (FR-U1, 2026-07-10) | Trees like codebases must never be deduped/placed apart even when members duplicate content elsewhere; nesting rule: outermost lock wins; companion groups (FR-F2) are micro-units of the same machinery | Adopted |
 
 ## Evolution
 
@@ -139,4 +146,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-06 after Phase 1 (Walking Skeleton, M0) completion — read-only resumable BLAKE3 scan with human drive identification, health monitoring, and status shipped and verified.*
+*Last updated: 2026-07-10 — roadmap restructured to pipeline-stage layers (quick 260710-rpl): 12 layers, new FR-U1 unit lock-in, Photos moved to trailing stretch. Previous: 2026-07-06 after Phase 1 (Walking Skeleton, M0) completion.*

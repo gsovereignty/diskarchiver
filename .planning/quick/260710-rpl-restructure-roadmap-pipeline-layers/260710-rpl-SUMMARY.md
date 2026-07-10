@@ -3,7 +3,7 @@ quick_id: 260710-rpl
 slug: restructure-roadmap-pipeline-layers
 date: 2026-07-10
 status: complete
-outcome: proposal-delivered-awaiting-approval
+outcome: approved-and-applied
 ---
 
 # Summary: 260710-rpl — Restructure roadmap to pipeline-stage layers
@@ -52,11 +52,26 @@ discussion decision **"proposal first,"** no live planning artifact was modified
 4. Front-loaded full-corpus compute risk — mitigate with the existing pilot/estimator
    (FR-C8/NFR-7) as intra-layer gates plus an optional canary-drive smoke pass.
 
-## Next step (awaiting user)
+## Applied (2026-07-10, same session)
 
-User to choose: approve as-is · approve hybrid (layers + canary-drive gate) · adjust
-boundaries/gates · drop. On approval, a follow-up task applies the §6 edits to
-`ROADMAP.md` / `PROJECT.md` / `REQUIREMENTS.md` / `STATE.md`.
+User approved (dedup standalone; outermost lock wins). The §6 edits were applied:
+
+- **ROADMAP.md** — rewritten to layers L1–L12 with corpus-wide gates; L1 plan history and
+  Phase-3 plan history preserved (the latter as a shared L6/L7 history block); L6/L7 marked
+  Done-provisional; Photos L12 stretch with the §4b safety note on retiring before L12.
+- **PROJECT.md** — 2 new Key Decisions (pipeline-layer mode supersedes Vertical MVP; FR-U1
+  unit lock-in); Active list updated (FR-U1 added, photos marked stretch).
+- **REQUIREMENTS.md** — FR-U1 added (Must, L2); FR-F2 kept Must, relocated to L2 as
+  micro-units; FR-F1 demoted M→S and moved to L12 stretch with FR-F4; traceability table
+  remapped phase→layer (63 Must + 12 Should critical path, 100% coverage).
+- **STATE.md** — current position/focus in layer vocabulary; superseded roadmap decision
+  struck through with the new mapping; quick-task row added; session continuity updated
+  (next = plan L2).
+
+## Next step
+
+Plan L2 (Unit lock-in): FR-U1 detection heuristics, lock-review UX (bulk approve),
+`tree_instances` schema work — via /gsd-discuss-phase or /gsd-plan-phase.
 
 ## Files
 

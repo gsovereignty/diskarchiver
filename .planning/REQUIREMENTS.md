@@ -3,7 +3,10 @@
 **Source of truth:** `SPEC.md` (full normative text) and `research/` (desk-researched open
 questions). REQ-IDs below **are** the spec's stable FR-*/NFR-* IDs so this file, `ROADMAP.md`,
 and the SPEC §16 traceability matrix stay aligned. Priority: **[M]**ust · **[S]**hould · **[C]**ould.
-`Mst` = target milestone (SPEC §15).
+`Mst` = target milestone (SPEC §15). **2026-07-10 (quick 260710-rpl):** the roadmap was
+restructured from milestone-phases to pipeline-stage layers L1–L12; milestone tags are kept for
+SPEC alignment and the Traceability table maps each requirement to its layer. FR-U1 is net-new
+(no SPEC §15 milestone; layer L2).
 
 Core value (drives all prioritization): **completeness with proof** — no drive retired without a
 machine-checkable proof that every file is archived-and-verified or reviewed-out (G1).
@@ -72,6 +75,19 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
   `container=true` + member listing where cheap. (Whole-keep v1; recursion out of scope, OR-3.)
 
 - [ ] **FR-S9** [S] (M1): Per-scan completion summary — files, bytes, errors, novelty %, throughput.
+
+### Structural units (FR-U) — added 2026-07-10 (quick 260710-rpl)
+
+- [ ] **FR-U1** [M] (L2): Structural-unit lock-in — directory trees that must retain their
+  complete internal structure (VCS-rooted codebases, package-manifest projects, macOS bundles,
+  containers, Time Machine sets, and FR-F2 companion groups as micro-units) are auto-detected
+  and ranked; high-confidence classes auto-lock by rule, ambiguous trees go to a bulk-approvable
+  human review list (G5). Locked units are recorded in `tree_instances` keyed by `tree_hash` and
+  are **never split** by selection (unit keep-dominance), dedup accounting (members counted as
+  part of the unit; whole-unit dupes via `tree_hash`), or materialization (internal tree
+  reproduced intact; content needed in multiple placements handled by FR-P4 re-hashed copies).
+  CAS storage stays one-blob-per-hash. Nesting: **outermost lock wins**; inner units are
+  recorded but travel with their parent.
 
 ### Ingest / staging CAS (FR-I)
 
@@ -167,13 +183,16 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 
 - [ ] **FR-V5** [S] (M5): Random-sample byte-compare of k files per drive at retirement (paranoia check).
 
-### Photo pipeline (FR-F)
+### Photo pipeline (FR-F) — moved to trailing stretch layer L12 on 2026-07-10, except FR-F2
 
-- [ ] **FR-F1** [M] (M4): Photos/videos materialize under `memories/{photos,videos}/YYYY/YYYY-MM-DD[_event]/`
-  from EXIF date → earliest mtime → `date-uncertain/`.
+- [ ] **FR-F2** [M] (M4→L2): Companion-file pairing preserved (RAW+JPEG, video+THM, Live Photo
+  HEIC+MOV, XMP/AAE) — move together, never dedup apart. **Stays Must on the critical path:
+  folded into FR-U1 as micro-units, satisfied at L2 (lock) / L4 (dedup) / L9 (materialize).**
 
-- [ ] **FR-F2** [M] (M4): Companion-file pairing preserved (RAW+JPEG, video+THM, Live Photo HEIC+MOV,
-  XMP/AAE) — move together, never dedup apart.
+- [ ] **FR-F1** [S] (M4, L12 stretch — was [M]): Photos/videos materialize under
+  `memories/{photos,videos}/YYYY/YYYY-MM-DD[_event]/` from EXIF date → earliest mtime →
+  `date-uncertain/`. In-archive migration after L9; EXIF-date capture prerequisite bound to
+  L3's metadata pass so retirement (L10) can precede this layer safely.
 
 ### Reporting & UX (FR-R)
 
@@ -293,102 +312,106 @@ machine-checkable proof that every file is archived-and-verified or reviewed-out
 
 ## Traceability
 
-Phase → requirement mapping (populated by the roadmapper from SPEC §15 milestone tags; one phase
-per milestone). SPEC §16 holds the requirement → verification-method matrix. All v1 **Must** and
-**Should** requirements are mapped to exactly one phase — **100% coverage, no orphans**.
-Could-priority items are listed against their milestone's phase as optional/stretch (non-blocking).
+Layer → requirement mapping (remapped 2026-07-10, quick 260710-rpl, from the milestone-phase
+structure to pipeline-stage layers L1–L12; milestone tags retained for SPEC §15/§16 alignment).
+SPEC §16 holds the requirement → verification-method matrix. All critical-path **Must** and
+**Should** requirements are mapped to exactly one layer — **100% coverage, no orphans**.
+Stretch items (Could-priority plus the L12 photo layer) are listed separately (non-blocking).
 
-| Requirement | Pri | Milestone | Phase | Status |
+| Requirement | Pri | Milestone | Layer | Status |
 |-------------|-----|-----------|-------|--------|
-| FR-D1 | M | M0 | Phase 1 | Pending |
-| FR-D2 | M | M0 | Phase 1 | Pending |
-| FR-D3 | M | M0 | Phase 1 | Pending |
-| FR-D3a | M | M0 | Phase 1 | Pending |
-| FR-D5 | M | M0 | Phase 1 | Pending |
-| FR-S1 | M | M0 | Phase 1 | Pending |
-| FR-S2 | M | M0 | Phase 1 | Pending |
-| FR-S3 | M | M0 | Phase 1 | Pending |
-| FR-S4 | M | M0 | Phase 1 | Pending |
-| FR-S5 | M | M0 | Phase 1 | Pending |
-| FR-R1 | M | M0 | Phase 1 | Pending |
-| FR-R2 | M | M0 | Phase 1 | Pending |
-| NFR-1 | M | M0 | Phase 1 | Pending |
-| NFR-2 | M | M0 | Phase 1 | Pending |
-| NFR-3 | M | M0 | Phase 1 | Pending |
-| FR-D4 | M | M1 | Phase 2 | Pending |
-| FR-S6 | M | M1 | Phase 2 | Pending |
-| FR-S7 | M | M1 | Phase 2 | Pending |
-| FR-S11 | M | M1 | Phase 2 | Pending |
-| FR-S12 | M | M1 | Phase 2 | Pending |
-| FR-S8 | S | M1 | Phase 2 | Pending |
-| FR-S9 | S | M1 | Phase 2 | Pending |
-| FR-I7 | M | M1 | Phase 2 | Pending |
-| FR-I8 | M | M1 | Phase 2 | Pending |
-| FR-I1 | M | M1 | Phase 2 | Pending |
-| FR-I2 | M | M1 | Phase 2 | Pending |
-| FR-I3 | M | M1 | Phase 2 | Pending |
-| FR-I4 | M | M1 | Phase 2 | Pending |
-| FR-I6 | M | M1 | Phase 2 | Pending |
-| FR-I5 | S | M1 | Phase 2 | Pending |
-| FR-Q1 | M | M1 | Phase 2 | Pending |
-| FR-Q2 | M | M1 | Phase 2 | Pending |
-| FR-Q3 | M | M1 | Phase 2 | Pending |
-| FR-C9 | M | M1 | Phase 2 | Pending |
-| FR-R4 | M | M1 | Phase 2 | Pending |
-| NFR-4 | M | M1 | Phase 2 | Pending |
-| NFR-5 | M | M1 | Phase 2 | Pending |
-| NFR-10 | M | M1 | Phase 2 | Pending |
-| NFR-13 | M | M1 | Phase 2 | Pending |
-| FR-Q4 | S | M2 | Phase 3 | Pending |
-| FR-C1 | M | M2 | Phase 3 | Pending |
-| FR-C2 | M | M2 | Phase 3 | Pending |
-| FR-C3 | M | M2 | Phase 3 | Pending |
-| FR-C4 | M | M2 | Phase 3 | Pending |
-| FR-C5 | M | M2 | Phase 3 | Pending |
-| FR-C7 | S | M2 | Phase 3 | Pending |
-| NFR-7 | S | M2 | Phase 3 | Pending |
-| NFR-11 | M | M2 | Phase 3 | Pending |
-| FR-D7 | M | M3 | Phase 4 | Pending |
-| FR-C10 | M | M3 | Phase 4 | Pending |
-| FR-P1 | M | M3 | Phase 4 | Pending |
-| FR-P2 | M | M3 | Phase 4 | Pending |
-| FR-P3 | M | M3 | Phase 4 | Pending |
-| FR-P4 | M | M3 | Phase 4 | Pending |
-| FR-P5 | M | M3 | Phase 4 | Pending |
-| FR-P7 | M | M3 | Phase 4 | Pending |
-| FR-P6 | S | M3 | Phase 4 | Pending |
-| FR-V1 | M | M3 | Phase 4 | Pending |
-| FR-V2 | M | M3 | Phase 4 | Pending |
-| NFR-6 | M | M3 | Phase 4 | Pending |
-| FR-F1 | M | M4 | Phase 5 | Pending |
-| FR-F2 | M | M4 | Phase 5 | Pending |
-| FR-F4 | S | M4 | Phase 5 | Pending (conditional on Immich opt-in) |
-| FR-D6 | M | M5 | Phase 6 | Pending |
-| FR-V3 | M | M5 | Phase 6 | Pending |
-| FR-V4 | M | M5 | Phase 6 | Pending |
-| FR-V5 | S | M5 | Phase 6 | Pending |
-| FR-R3 | S | M5 | Phase 6 | Pending |
-| FR-V6 | M | M6 | Phase 7 | Pending |
-| FR-W1 | M | M6 | Phase 7 | Pending |
-| FR-W2 | M | M6 | Phase 7 | Pending |
-| FR-W3 | M | M6 | Phase 7 | Pending |
-| FR-W4 | M | M6 | Phase 7 | Pending |
-| FR-W5 | S | M6 | Phase 7 | Pending |
-| FR-W6 | S | M6 | Phase 7 | Pending |
-| NFR-8 | S | M6 | Phase 7 | Pending |
-| NFR-12 | M | M6 | Phase 7 | Pending |
+| FR-D1 | M | M0 | L1 | Complete (Phase 1) |
+| FR-D2 | M | M0 | L1 | Complete (Phase 1) |
+| FR-D3 | M | M0 | L1 | Complete (Phase 1) |
+| FR-D3a | M | M0 | L1 | Complete (Phase 1) |
+| FR-D5 | M | M0 | L1 | Complete (Phase 1) |
+| FR-S1 | M | M0 | L1 | Complete (Phase 1) |
+| FR-S2 | M | M0 | L1 | Complete (Phase 1) |
+| FR-S3 | M | M0 | L1 | Complete (Phase 1) |
+| FR-S4 | M | M0 | L1 | Complete (Phase 1) |
+| FR-S5 | M | M0 | L1 | Complete (Phase 1) |
+| FR-R1 | M | M0 | L1 | Complete (Phase 1) |
+| FR-R2 | M | M0 | L1 | Complete (Phase 1) |
+| NFR-1 | M | M0 | L1 | Complete (Phase 1) |
+| NFR-2 | M | M0 | L1 | Complete (Phase 1) |
+| NFR-3 | M | M0 | L1 | Complete (code; hardware sign-off in 01-HUMAN-UAT.md) |
+| FR-U1 | M | — (new) | L2 | Pending |
+| FR-S7 | M | M1 | L2 | Pending |
+| FR-S12 | M | M1 | L2 | Pending |
+| FR-S8 | S | M1 | L2 | Pending |
+| FR-F2 | M | M4→L2 | L2 (+L4/L9 guarantees) | Pending — folded into FR-U1 micro-units |
+| FR-C9 | M | M1 | L3 | Code-complete (built in Phase 3; corpus run pending) |
+| FR-S6 | M | M1 | L3 | Pending |
+| FR-S11 | M | M1 | L3 | Pending |
+| FR-D4 | M | M1 | L3 | Pending |
+| FR-R4 | M | M1 | L3 | Pending |
+| FR-Q1 | M | M1 | L4 | Pending |
+| FR-Q2 | M | M1 | L4 | Pending |
+| FR-Q3 | M | M1 | L4 | Pending |
+| FR-S9 | S | M1 | L4 | Pending |
+| NFR-4 | M | M1 | L4 | Pending |
+| FR-I7 | M | M1 | L5 | Pending |
+| FR-I8 | M | M1 | L5 | Pending |
+| FR-I1 | M | M1 | L5 | Pending |
+| FR-I2 | M | M1 | L5 | Pending |
+| FR-I3 | M | M1 | L5 | Pending |
+| FR-I4 | M | M1 | L5 | Pending |
+| FR-I6 | M | M1 | L5 | Pending |
+| FR-I5 | S | M1 | L5 | Pending |
+| NFR-5 | M | M1 | L5 | Pending |
+| NFR-10 | M | M1 | L5 | Pending |
+| NFR-13 | M | M1 | L5 | Pending |
+| FR-C1 | M | M2 | L6 | Done, provisional (re-run vs L5 keep-set) |
+| FR-C2 | M | M2 | L6 | Done, provisional (0%-coverage vocab blocker → L3 gate) |
+| FR-Q4 | S | M2 | L6 | Done, provisional |
+| FR-C3 | M | M2 | L7 | Done, provisional (re-run vs L5 keep-set) |
+| FR-C4 | M | M2 | L7 | Done, provisional |
+| FR-C5 | M | M2 | L7 | Done, provisional |
+| FR-C7 | S | M2 | L7 | Done, provisional |
+| NFR-7 | S | M2 | L7 | Pending (live label-free gate run) |
+| NFR-11 | M | M2 | L7 | Code-complete (parity live-proof pending) |
+| FR-P1 | M | M3 | L8 | Pending |
+| FR-P2 | M | M3 | L8 | Pending |
+| FR-P6 | S | M3 | L8 | Pending |
+| FR-P3 | M | M3 | L9 | Pending |
+| FR-P4 | M | M3 | L9 | Pending |
+| FR-P5 | M | M3 | L9 | Pending |
+| FR-P7 | M | M3 | L9 | Pending |
+| FR-V1 | M | M3 | L9 | Pending |
+| FR-V2 | M | M3 | L9 | Pending |
+| FR-C10 | M | M3 | L9 | Pending |
+| FR-D7 | M | M3 | L9 | Pending |
+| NFR-6 | M | M3 | L9 | Pending |
+| FR-D6 | M | M5 | L10 | Pending |
+| FR-V3 | M | M5 | L10 | Pending |
+| FR-V4 | M | M5 | L10 | Pending |
+| FR-V5 | S | M5 | L10 | Pending |
+| FR-R3 | S | M5 | L10 | Pending |
+| FR-V6 | M | M6 | L11 | Pending |
+| FR-W1 | M | M6 | L11 | Pending |
+| FR-W2 | M | M6 | L11 | Pending |
+| FR-W3 | M | M6 | L11 | Pending |
+| FR-W4 | M | M6 | L11 | Pending |
+| FR-W5 | S | M6 | L11 | Pending |
+| FR-W6 | S | M6 | L11 | Pending |
+| NFR-8 | S | M6 | L11 | Pending |
+| NFR-12 | M | M6 | L11 | Pending |
 
-### Optional / stretch (Could-priority — non-blocking, noted against their phase)
+### Optional / stretch (non-blocking — Could-priority items plus the L12 photo layer)
 
-| Requirement | Pri | Milestone | Phase | Status |
+| Requirement | Pri | Milestone | Layer | Status |
 |-------------|-----|-----------|-------|--------|
-| NFR-9 | C | M0+ | Phase 1 | Optional |
-| FR-C8 | C | M2 | Phase 3 | Optional (effectively required for NFR-7) |
-| FR-S10 | C | M2 | Phase 3 | Optional |
-| FR-C6 | C | M2 | Phase 3 | Optional |
-| FR-Q5 | C | M2+ | Phase 3 | Optional |
-| FR-F3 | C | M4 | Phase 5 | Optional |
-| FR-F5 | C | M4 | Phase 5 | Optional |
+| NFR-9 | C | M0+ | L1 | Optional (implemented) |
+| FR-C8 | C | M2 | L7 | Optional (effectively required for NFR-7; implemented) |
+| FR-S10 | C | M2 | L7 | Optional (implemented) |
+| FR-C6 | C | M2 | L7 | Optional |
+| FR-Q5 | C | M2+ | L7 | Optional (implemented) |
+| FR-F1 | S (was M) | M4 | L12 | Stretch (moved 2026-07-10; EXIF-date prerequisite bound to L3) |
+| FR-F4 | S | M4 | L12 | Stretch (conditional on Immich opt-in) |
+| FR-F3 | C | M4 | L12 | Stretch/Optional |
+| FR-F5 | C | M4 | L12 | Stretch/Optional |
 
-**Coverage summary:** 63 Must + 13 Should = 76 v1 requirements mapped across 7 phases (100%). 7
-Could-priority items noted as optional/stretch. No `v2 / Deferred` or `Out of Scope` items mapped.
+**Coverage summary:** 63 Must + 12 Should = 75 critical-path requirements mapped across layers
+L1–L11 (100%; includes net-new FR-U1 and FR-F2 relocated to L2). FR-F1 (demoted M→S) and FR-F4
+moved to the L12 stretch layer alongside 7 Could-priority items. No `v2 / Deferred` or
+`Out of Scope` items mapped.
