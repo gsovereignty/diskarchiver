@@ -51,21 +51,43 @@ the human disposes; nothing on a source drive is ever modified (G5, NG4).
 
 ## Technology Stack
 
-Technology stack not yet documented. Will populate after codebase mapping or first phase.
+Python 3.13, `uv`-managed (`pyproject.toml`). Runtime deps only `blake3`, `click`, `puremagic`,
+`pyexiftool`; stdlib `sqlite3` (WAL, single-writer thread) is the sole persistence layer
+(`src/diskarchiver/catalog/db.py`). External binaries `exiftool`/`smartctl` via subprocess with
+graceful degradation when absent. Two localhost-only LLM adapters (OpenAI-compat `:8080/v1`,
+Ollama native `:11434`), both loopback-guarded. `watchdog` is spec'd but not yet a dependency
+(L11 watcher unbuilt). No CI, no cloud services, no secrets/env-vars. Full details:
+`.planning/codebase/STACK.md`, `.planning/codebase/INTEGRATIONS.md`.
 <!-- GSD:stack-end -->
 
 <!-- GSD:conventions-start source:CONVENTIONS.md -->
 
 ## Conventions
 
-Conventions not yet established. Will populate as patterns emerge during development.
+`snake_case` modules in feature packages (`cas/`, `catalog/`, `classify/`, `selection/`, `dedup/`,
+`llm/`, `scan/`, `platform/`, `vision/`, `feedback/`); one CLI verb per module in `commands/`,
+wired centrally in `src/diskarchiver/cli.py`. Verb-first function names; `_`-prefixed internals.
+pytest + ruff; `@slow` marks live-endpoint ITs (excluded by `-m "not slow"`). **Rename to know:**
+`disposition/` → `selection/` (2026-07-09, quick 260709-k2o) — never reintroduce `disposition`
+as a module/symbol name; it survives only as three sanctioned byte-literals (stored
+`classifications.stage` token, FR-C4 on-wire field, Tier-1 prompt vocab line) kept for FR-C5
+idempotency. Full details: `.planning/codebase/CONVENTIONS.md`, `.planning/codebase/TESTING.md`.
 <!-- GSD:conventions-end -->
 
 <!-- GSD:architecture-start source:ARCHITECTURE.md -->
 
 ## Architecture
 
-Architecture not yet mapped. Follow existing patterns found in the codebase.
+Layered CLI: click group (`src/diskarchiver/cli.py`) → one command module per verb
+(`src/diskarchiver/commands/*.py`, each exposing `run()` returning `list[str]`) → feature
+packages → single-writer WAL SQLite catalog (one dedicated `CatalogWriter` thread). All
+OS-specifics behind `src/diskarchiver/platform/base.py` (macOS real; Linux/Windows intentional
+`NotImplementedError` stubs). LLM access behind one provider protocol
+(`src/diskarchiver/llm/__init__.py::get_provider`, localhost-only, config-selected adapter).
+Every mutating operation dual-writes catalog `events` + JSONL inside the transaction. No code
+path writes to source drives (NFR-1, statically audited; destination writes carry
+`# nfr1-dest-write:` markers). Full details: `.planning/codebase/ARCHITECTURE.md`,
+`.planning/codebase/STRUCTURE.md`; known debt/blockers: `.planning/codebase/CONCERNS.md`.
 <!-- GSD:architecture-end -->
 
 <!-- GSD:skills-start source:skills/ -->
