@@ -145,9 +145,9 @@ is about storage:
 - High-confidence classes (VCS roots, bundles, TM) auto-lock by rule; ambiguous trees
   go to a ranked human review list with bulk approve — at 50M raw files there may be
   thousands of candidates, so per-item review must not be the only path.
-- **Nesting rule:** outermost lock wins for placement; inner units are recorded but
-  travel with their parent (a codebase inside a TM snapshot moves as part of the TM
-  set).
+- **Nesting rule (DECIDED, user 2026-07-10):** outermost lock wins for placement;
+  inner units are recorded but travel with their parent (a codebase inside a TM
+  snapshot moves as part of the TM set).
 - Locks are recorded in the catalog (`tree_instances` — the table already stubbed in
   Phase 1 with "parent table arrives Phase 2") keyed by `tree_hash`, so they are
   re-runnable and auditable like every other verdict.
