@@ -17,8 +17,10 @@ discussion decision **"proposal first,"** no live planning artifact was modified
 
 ## Decisions captured
 
-- Layering axis: **pipeline stages** (L1 Scan → L2 Select+Dedup → L3 Classify →
-  L4 Plan+Materialize → L5 Photos → L6 Verify+Retire → L7 Watch).
+- Layering axis: **pipeline stages**. M1 split into three stages per user request
+  (separate keep/skip verdict from CAS copying): L1 Scan → **L2 Select** →
+  **L3 Dedup** → **L4 Ingest/CAS** → L5 Classify → L6 Plan+Materialize → L7 Photos →
+  L8 Verify+Retire → L9 Watch.
 - Existing work: **keep completed phases done, relayer only the remainder.**
 - Scope: **proposal only** — approval gates any rewrite.
 
@@ -27,11 +29,11 @@ discussion decision **"proposal first,"** no live planning artifact was modified
 1. The pivot is **smaller than it sounds**: the pipeline order ≈ the existing milestone
    spine, so no work is reordered. What changes is emphasis (depth-first per stage) and
    the completion gate (corpus-wide stage completion, not demonstrable milestone).
-2. The reframe **exposes a real latent bug**: L3 (Classify / M2) was built before
-   L2 (Select+Dedup / M1), so it ran against the raw catalog — metadata-only placement,
-   Tier-1 0% coverage (scan-kind vs rule-pack vocab mismatch), no dedup. L3's "done" is
-   **provisional** and needs a re-run against L2's staged keep-set. Recommended a
-   L2→L3 reconciliation step (align scan-kind vocab + metadata/EXIF pass) in L2's gate.
+2. The reframe **exposes a real latent bug**: L5 (Classify / M2) was built before
+   L2–L4 (M1), so it ran against the raw catalog — metadata-only placement,
+   Tier-1 0% coverage (scan-kind vs rule-pack vocab mismatch), no dedup. L5's "done" is
+   **provisional** and needs a re-run against L4's staged CAS keep-set. Recommended a
+   reconciliation step (align scan-kind vocab + metadata/EXIF pass) in L2's gate.
 3. Trade-off: G1 provable-retirement shippability moves to L6 (late), but that is cheap
    for a single-user campaign and G1 is inherently a late-pipeline property anyway.
 4. Front-loaded full-corpus compute risk — mitigate with the existing pilot/estimator
