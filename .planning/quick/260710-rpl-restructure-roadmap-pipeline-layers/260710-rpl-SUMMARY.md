@@ -17,10 +17,11 @@ discussion decision **"proposal first,"** no live planning artifact was modified
 
 ## Decisions captured
 
-- Layering axis: **pipeline stages**. M1 split into three stages per user request
-  (separate keep/skip verdict from CAS copying): L1 Scan → **L2 Select** →
-  **L3 Dedup** → **L4 Ingest/CAS** → L5 Classify → L6 Plan+Materialize → L7 Photos →
-  L8 Verify+Retire → L9 Watch.
+- Layering axis: **pipeline stages**, refined across three user iterations
+  (split M1 select/dedup/ingest; split M2 rules/LLM; split M3 plan/materialize;
+  Photos → trailing stretch): L1 Scan → **L2 Select** → **L3 Dedup** →
+  **L4 Ingest/CAS** → **L5 Classify-rules** → **L6 Classify-LLM** → **L7 Plan** →
+  **L8 Materialize** → L9 Verify+Retire → L10 Watch → **L11 Photos (stretch)**.
 - Existing work: **keep completed phases done, relayer only the remainder.**
 - Scope: **proposal only** — approval gates any rewrite.
 
@@ -29,11 +30,16 @@ discussion decision **"proposal first,"** no live planning artifact was modified
 1. The pivot is **smaller than it sounds**: the pipeline order ≈ the existing milestone
    spine, so no work is reordered. What changes is emphasis (depth-first per stage) and
    the completion gate (corpus-wide stage completion, not demonstrable milestone).
-2. The reframe **exposes a real latent bug**: L5 (Classify / M2) was built before
-   L2–L4 (M1), so it ran against the raw catalog — metadata-only placement,
-   Tier-1 0% coverage (scan-kind vs rule-pack vocab mismatch), no dedup. L5's "done" is
-   **provisional** and needs a re-run against L4's staged CAS keep-set. Recommended a
-   reconciliation step (align scan-kind vocab + metadata/EXIF pass) in L2's gate.
+2. The reframe **exposes a real latent bug**: L5/L6 (Classify / M2) were built before
+   L2–L4 (M1), so they ran against the raw catalog — metadata-only placement,
+   Tier-1 0% coverage (scan-kind vs rule-pack vocab mismatch), no dedup. Both are
+   **provisional** and need a re-run against L4's staged CAS keep-set; the L5/L6 split
+   separates the two provisional stories (L5 blocked on vocab; L6 proven live but
+   ungated). Recommended a reconciliation step (align scan-kind vocab + metadata/EXIF
+   pass) in L2's gate.
+   Photos-as-stretch carve-outs (§4b): FR-F2 companion pairing binds L3 (dedup) and
+   L8 (materialize); EXIF-date capture binds L2's metadata pass — drives may be
+   retired (L9) before L11 runs, so L11's inputs must be in the catalog/CAS by then.
 3. Trade-off: G1 provable-retirement shippability moves to L6 (late), but that is cheap
    for a single-user campaign and G1 is inherently a late-pipeline property anyway.
 4. Front-loaded full-corpus compute risk — mitigate with the existing pilot/estimator
