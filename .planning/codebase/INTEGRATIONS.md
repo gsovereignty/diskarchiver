@@ -1,94 +1,85 @@
 # External Integrations
 
-**Analysis Date:** 2026-07-09
+**Analysis Date:** 2026-07-10
 
 ## APIs & External Services
 
-**Local LLM inference (Tier-2 classification, NFR-11):**
-- OpenAI-compatible endpoint (MLX / LM Studio / llama.cpp / vLLM) — `POST {base_url}/chat/completions`
-  - SDK/Client: none — raw stdlib `urllib.request` (`src/diskarchiver/llm/adapters/openai_compat.py`)
-  - Auth: none (loopback-only, no API key); config key `[llm] base_url` (e.g. `http://localhost:8080/v1` in `diskarchiver.toml`)
-  - Structured output via `response_format: json_schema` derived from the single FR-C4 schema (`src/diskarchiver/llm/schema.py`)
-  - Currently configured (local operational file `diskarchiver.toml`) against an MLX server on `127.0.0.1:8080` serving `mlx-community/Qwen2.5-14B-Instruct-4bit`, context window 32768
-- Native Ollama — `POST {base_url}/api/chat` (fallback runtime, D3-03)
-  - SDK/Client: none — raw stdlib `urllib.request` (`src/diskarchiver/llm/adapters/ollama_native.py`)
-  - Auth: none (loopback-only); config key `[llm] base_url` (default `http://localhost:11434`)
-  - Structured output via native `format:` JSON-schema field
-  - Deferred/not yet exercised in this workspace (per user memory: "Phase 3 Ollama deferred")
-- Mock provider for deterministic testing: `src/diskarchiver/llm/adapters/mock.py` (no network)
+**Local LLM inference (Tier-2 classification, NFR-11/DD-12):**
+- No cloud LLM service is ever contacted — the provider factory (`src/diskarchiver/llm/__init__.py:get_provider`) fail-closed rejects any configured host that is not `localhost` / `127.0.0.1` / `::1` (`_LOCAL_HOSTS`, `LLMConfigError` raised otherwise). `0.0.0.0` is explicitly excluded as non-loopback.
+- Two concrete local adapters, selected purely by config (`[llm].provider`), never by an `if model == ...` branch:
+  - **OpenAI-compatible** - `src/diskarchiver/llm/adapters/openai_compat.py`
+    - Default endpoint: `http://localhost:8080/v1` (`_DEFAULT_BASE_URL`), POSTs to `<base_url>/chat/completions`
+    - Targets local servers such as MLX (`mlx-lm`) or LM Studio / llama.cpp / vLLM exposing an OpenAI-compatible API
+    - Live example config in `diskarchiver.toml`: `provider = "openai_compat"`, `base_url = "http://localhost:8080/v1"`, `model = "mlx-community/Qwen2.5-14B-Instruct-4bit"`, `max_context = 32768`
+    - Uses stdlib `urllib.request` only (no `requests`/`httpx` dependency) — see `# noqa: S310 - localhost-only, guarded at construction`
+  - **Ollama native** - `src/diskarchiver/llm/adapters/ollama_native.py`
+    - Default endpoint: `http://localhost:11434` (`_DEFAULT_BASE_URL`), POSTs to `<base_url>/api/chat`
+    - Per user memory: this adapter's live end-to-end pairing is deferred ("Phase 3 Ollama deferred" — NFR-11 cross-runtime parity stays open)
+  - **Mock provider** (test-only, no network) - `src/diskarchiver/llm/adapters/mock.py` — deterministic fixed verdicts, used by the NFR-11 unit test suite
+- Common contract: `src/diskarchiver/llm/protocol.py` defines the `Provider` protocol (`probe`, `classify_batch`, `estimate_run`) and a frozen `Capabilities` dataclass (`vision`, `max_context`, `tokens_per_sec`, `enforces_grammar`) with fail-safe defaults (unproven capability = assume the weaker case)
+- Supporting layer modules: `src/diskarchiver/llm/batch.py` (batch packing against `max_context`), `src/diskarchiver/llm/prompt.py` (prompt rendering + content-hashed `prompt_version`), `src/diskarchiver/llm/retry.py` (parse→repair→single→review ladder), `src/diskarchiver/llm/schema.py` / `validate.py` (FR-C4 schema + zero-dependency closed-enum validator), `src/diskarchiver/llm/estimate.py` (FR-C8 wall-clock/token cost projection)
 
-**Hard local-only guard (DD-12/V9):** `src/diskarchiver/llm/__init__.py` (`get_provider`) and each adapter's own `_require_local()` reject any configured host that is not `localhost` / `127.0.0.1` / `::1` — no cloud LLM endpoint can ever be selected, even via misconfiguration. Provider selection is entirely config-driven (`config.llm['provider']` ∈ `mock` | `openai_compat` | `ollama`), never an `if model == ...` code branch.
-
-**External CLI binaries invoked as local integrations (not network calls):**
-- `exiftool` (via `pyexiftool`'s `ExifToolHelper`, one long-lived `-stay_open` process) — metadata/EXIF extraction (`src/diskarchiver/scan/signals.py`, `src/diskarchiver/scan/pipeline.py`) and embedded thumbnail extraction (`src/diskarchiver/vision/thumbnails.py`)
-- `smartctl` (smartmontools) — SMART drive-health probing via `subprocess.run(["smartctl", "--json", ...])`; absence degrades to an explicit `"unavailable"` health state, never assumed healthy (`src/diskarchiver/platform/macos.py`)
-- `sips` (macOS built-in) — raster image thumbnail decode, writes to a destination-side temp file then reads it back (`src/diskarchiver/vision/thumbnails.py`)
-- `ffmpeg` — video keyframe extraction for thumbnails, piped to stdout (`src/diskarchiver/vision/thumbnails.py`)
+**No other external APIs/SaaS integrations exist.** No payment, email, analytics, or third-party web API calls found anywhere in `src/diskarchiver/`.
 
 ## Data Storage
 
 **Databases:**
-- SQLite (stdlib `sqlite3`), WAL journal mode — the sole persistence layer ("catalog"), no ORM, raw SQL only
-  - Connection factory: `src/diskarchiver/catalog/db.py` (`connect()` for the single writer, `connect_readonly()` via `file:<path>?mode=ro` URI for readers)
-  - PRAGMAs: `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=30000`, `foreign_keys=ON`
-  - Single dedicated writer thread (`src/diskarchiver/catalog/writer.py`, `CatalogWriter`); WAL readers never block the writer
-  - Schema/migrations: `src/diskarchiver/catalog/migrations.py`
-  - Path configured via `catalog_path` in `diskarchiver.toml` (default `catalog.sqlite`); example live catalogs in this workspace: `catalog.sqlite`, `catalog_adata.sqlite` (both gitignored — never committed, per `.gitignore`)
-  - Audit-trail JSONL sink written alongside the catalog (`<catalog-stem>.events.jsonl`) as a dual-write with the `events` table (`src/diskarchiver/events.py`) — also gitignored
+- SQLite (stdlib `sqlite3`), WAL mode - the sole persistence layer, one catalog file per campaign
+  - Connection factory: `src/diskarchiver/catalog/db.py` — `connect()` (single writer, `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=30000`, `foreign_keys=ON`) and `connect_readonly()` (`mode=ro` URI, readers never block the writer)
+  - Schema files: `src/diskarchiver/catalog/schema.sql`, `schema_m1.sql`, `schema_dir_decisions.sql`, `schema_scan_exclude.sql`
+  - Migrations: `src/diskarchiver/catalog/migrations.py`
+  - Single-writer discipline enforced by `src/diskarchiver/catalog/writer.py` (`CatalogWriter`) — all writers funnel through one dedicated thread/connection; no code path opens a second write connection
+  - Local example catalogs present in the repo working tree (gitignored, not committed): `catalog.sqlite`, `catalog_adata.sqlite` (per user memory: live 80k-file/523GB example corpus)
+  - Path configured via `catalog_path` in `diskarchiver.toml` (e.g. `catalog_path = "catalog_adata.sqlite"`)
 
 **File Storage:**
-- Local filesystem only. The "archive" is a plain destination directory (no cloud storage, no object store) — `staging/`, `INGEST/`, and `archive/` must share one filesystem so promotion is an atomic rename (DD-3, FR-I8)
-- Content-addressable store (CAS) for deduplicated file bytes: `src/diskarchiver/cas/store.py`, `src/diskarchiver/cas/tee.py`, `src/diskarchiver/cas/cleanup.py`
+- Local filesystem only — no cloud storage (S3, GCS, etc.) integration anywhere
+- Destination is a user-supplied plain mounted directory (DD-9); no assumed storage hardware/filesystem features
+- Content-addressable store (CAS): `src/diskarchiver/cas/store.py`, `src/diskarchiver/cas/tee.py` (streaming tee-hash-and-write, `ThreadPoolExecutor`-based), `src/diskarchiver/cas/cleanup.py`
+- Structural constraint: `staging/`, `INGEST/`, and `archive/` must share one filesystem so materialization is an atomic rename, never a second copy (DD-3, FR-I8)
 
 **Caching:**
-- None detected
+- None — no Redis/memcached or other cache service
 
 ## Authentication & Identity
 
 **Auth Provider:**
 - None — single-user local CLI tool, no login/auth system, no user accounts
-- "Identity" in this codebase refers to volume/drive identity (serial numbers, volume UUIDs), not user identity: `src/diskarchiver/identity.py`
+- "Identity" in this codebase refers to *drive* identity (volume serial/UUID resolution), not user identity: `src/diskarchiver/identity.py`
 
 ## Monitoring & Observability
 
 **Error Tracking:**
-- None (no Sentry/Bugsnag/etc.) — errors surface as CLI exceptions/exit codes
+- None (no Sentry/Bugsnag/etc.)
 
 **Logs:**
-- Structured audit-trail events: dual-written to the SQLite `events` table and a JSONL sidecar file (`<catalog>.events.jsonl`) via `src/diskarchiver/events.py`; every mutating operation is required to emit an event (FR-R2/FR-R4) so state changes are always reconstructible
+- Structured JSONL event log per catalog, written alongside the sqlite file: `src/diskarchiver/events.py` (e.g. `catalog.events.jsonl`, `catalog_adata.events.jsonl` present in working tree, gitignored)
 - No external log aggregation service
 
 ## CI/CD & Deployment
 
 **Hosting:**
-- None — runs as a local CLI on the operator's own workstation (macOS Apple Silicon primary)
+- None — local CLI tool only, not deployed to any server/cloud
 
 **CI Pipeline:**
-- No CI configuration detected (no `.github/workflows`, no other CI config found in repo root)
+- None found — no `.github/workflows/`, no other CI config (`.gitlab-ci.yml`, `Jenkinsfile`, etc.) present in the repository
 
 ## Environment Configuration
 
 **Required env vars:**
-- None detected — configuration is via TOML file (`diskarchiver.toml`) and CLI flags, not environment variables
+- None detected — configuration is entirely file-based (`diskarchiver.toml` + `config/*.toml` rule packs), no `os.environ` reads for secrets or service endpoints found in `src/diskarchiver/`
 
 **Secrets location:**
-- No secrets management observed. `diskarchiver.toml` (gitignored) holds the only "sensitive" runtime detail, a local-only LLM endpoint URL — never a credential, since all endpoints are loopback-only and unauthenticated by design
+- Not applicable — no secrets/API keys are used anywhere in this codebase (local-only LLM over loopback HTTP, local SQLite, local filesystem). `config/sensitive.toml` defines rules for *detecting* secrets/wallets in scanned source data — that is a scanning feature, not the tool's own credential storage.
 
 ## Webhooks & Callbacks
 
 **Incoming:**
-- None
+- None. The planned `watch` service (SPEC §8.10, "living archive" `INGEST/` monitor) will use filesystem-event watching (`watchdog`, per SPEC/CLAUDE.md), not HTTP webhooks — and per `STACK.md` this dependency/module is not yet implemented (no `watchdog` import found in `src/diskarchiver/`)
 
 **Outgoing:**
-- None (all LLM calls are synchronous request/response over loopback HTTP, not webhook-style callbacks)
-
-## Optional External System (not a code dependency)
-
-**Immich (photo browsing/curation, SPEC §13, DD-8):**
-- Referenced extensively in `SPEC.md` as an optional, user-operated external system for photo browsing, near-duplicate review, and faces/places metadata
-- Not invoked or integrated by any code in `src/diskarchiver` — it is a downstream consumer of the archive tree (`archive/memories`), never mutated by diskarchiver, and diskarchiver never talks to Immich's API or database
-- If adopted, the user runs Immich separately (Docker-capable host); its Postgres DB is expected to be dumped nightly into the archive's `_meta/` directory by the user's own process, not by this codebase
+- None — the only outbound network calls are the loopback HTTP requests to the local LLM endpoint described above (`src/diskarchiver/llm/adapters/openai_compat.py`, `ollama_native.py`), both guarded to reject non-loopback hosts
 
 ---
 
-*Integration audit: 2026-07-09*
+*Integration audit: 2026-07-10*

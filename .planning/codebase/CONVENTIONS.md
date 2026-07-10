@@ -1,103 +1,100 @@
 # Coding Conventions
 
-**Analysis Date:** 2026-07-09
+**Analysis Date:** 2026-07-10
 
 ## Naming Patterns
 
 **Files:**
-- Modules are `snake_case.py`, grouped into feature packages: `src/diskarchiver/cas/`, `src/diskarchiver/catalog/`, `src/diskarchiver/classify/`, `src/diskarchiver/disposition/`, `src/diskarchiver/llm/`, `src/diskarchiver/scan/`, `src/diskarchiver/platform/`, `src/diskarchiver/vision/`, `src/diskarchiver/feedback/`, `src/diskarchiver/commands/`.
-- CLI subcommand implementations live one-per-file in `src/diskarchiver/commands/` named after the verb: `src/diskarchiver/commands/capture.py`, `src/diskarchiver/commands/ingest.py`, `src/diskarchiver/commands/classify.py`, `src/diskarchiver/commands/scan.py`, `src/diskarchiver/commands/status.py`. The CLI wiring itself (click group + option/argument declarations) lives centrally in `src/diskarchiver/cli.py`, which imports and dispatches to each command module's `run()`.
-- Platform adapters follow one-file-per-OS: `src/diskarchiver/platform/base.py` (interface), `src/diskarchiver/platform/macos.py`, plus stub adapters for Linux/Windows referenced from tests (`LinuxPlatform`, `WindowsPlatform`).
-- LLM backend adapters live under `src/diskarchiver/llm/adapters/`, one file per runtime: `openai_compat.py`, `ollama_native.py`, `mock.py`.
+- Snake_case module names, one concern per module: `src/diskarchiver/selection/rules.py`, `src/diskarchiver/scan/pipeline.py`, `src/diskarchiver/cas/store.py`.
+- CLI subcommand implementations live in `src/diskarchiver/commands/<verb>.py` (e.g. `src/diskarchiver/commands/scan.py`, `src/diskarchiver/commands/preflight_dest.py`) and are imported lazily from `src/diskarchiver/cli.py` inside each command function body (`from .commands import scan as impl`), not at module top — keeps `cli.py` import-light and each verb's heavier deps out of `--help`/startup.
+- Test files mirror the module under test with a `test_` prefix and the *concept* name, not always the exact module name: `tests/unit/test_selection.py` covers `src/diskarchiver/selection/rules.py`; `tests/unit/test_catalog.py` covers `src/diskarchiver/catalog/db.py` + `migrations.py` + `writer.py` together.
+- As of 2026-07-09 the module formerly named `disposition/` was renamed to `selection/` throughout — use `diskarchiver.selection`, `tests/unit/test_selection.py`; do not reintroduce `disposition` as a module/package name (it remains only as the `stage='disposition'` string literal in catalog rows, e.g. `src/diskarchiver/selection/rules.py:226`).
 
 **Functions:**
-- `snake_case`, verb-first, describing the action: `stage_object`, `finalize_published_temp`, `classify_directory`, `compose_object_dispositions`, `cas_object_path`, `is_staged`.
-- Private/internal helpers prefixed with a single underscore: `_copy`, `_verify_and_publish`, `_digest`, `_staging`, `_install_fake_platform`.
-- Pure predicate/query helpers read like the question they answer: `is_staged`, `reason_precedence`.
+- snake_case, verb-first for actions (`classify_directory`, `compose_object_selections`, `smart_blocks_scan`), noun-first for pure predicates/getters (`reason_precedence`, `jsonl_path`).
+- Private module-internal helpers prefixed with a single underscore: `_echo`, `_parent_and_name`, `_resolve_backup`, `_backup_qualifying_roots` (`src/diskarchiver/selection/rules.py`, `src/diskarchiver/cli.py`).
+- `run(config_path, ...) -> list[str]` is the fixed entry-point signature for every `commands/*.py` module — it opens its own catalog/config, does the work, returns the lines to echo, and closes the connection in a `finally` (see `src/diskarchiver/commands/scan.py:47`). New commands should follow this exact shape so `cli.py` stays a thin dispatcher.
 
 **Variables:**
-- `snake_case` throughout; no Hungarian notation or type-suffix conventions.
-- Byte-size and cutoff constants are `_UPPER_SNAKE` module-level with a unit suffix: `_COPY_CHUNK_BYTES`, `LARGE_FILE_BYTES`, `DEFAULT_MULTITHREAD_CUTOFF_BYTES`. Suffix the unit (`_BYTES`, `_S` for seconds) whenever a bare number would be ambiguous.
-- Loop/temp variables stay short (`fd`, `tmp`, `out`, `src`) only inside small local scopes; anything crossing more than ~10 lines gets a descriptive name.
+- Short, local, meaningful: `conn`, `writer`, `cfg`, `drive_id`, `scan_id`. SQL column-order tuples destructured directly from `fetchone()`/loop unpacking (`drive_id, device_id, mount_point, media_kind = row`).
+- Module-level constants are `UPPER_SNAKE` with a leading underscore when private: `_DEFAULT_HEALTH_PROFILES`, `_DEFAULT_PIPELINE`, `_MIB`, `_REASON_ORDER` (`src/diskarchiver/config.py`, `src/diskarchiver/selection/rules.py`). Public constants (importable API) have no underscore: `KEEP`, `SKIP_REASONS`, `DEFAULT_ACTOR`, `JSONL_SUFFIX`.
+- SQL strings that are reused/tested are named `_UPSERT_SQL` / `*_SQL` module constants rather than inlined string literals, e.g. `_CLASSIFICATION_UPSERT_SQL`, `_SELECTION_DELETE_SQL`, `KEEP_DOMINANCE_SQL` in `src/diskarchiver/selection/rules.py:195-233`.
 
 **Types:**
-- `PascalCase` for classes and dataclasses: `StageResult`, `DirVerdict`, `CatalogWriter`, `Capabilities`, `MockProvider`.
-- Exception classes are `PascalCase` ending in `Error`, always subclassing the narrowest sensible stdlib base (`Exception`, `RuntimeError`, `ValueError`) rather than a project-wide base exception — there is no single project exception hierarchy. Examples: `IntegrityError(Exception)` in `src/diskarchiver/cas/store.py`, `SnapshotError(Exception)` in `src/diskarchiver/snapshot.py`, `SensitiveInManifestError(RuntimeError)` in `src/diskarchiver/disposition/manifest.py`, `LocalHostError(ValueError)` in `src/diskarchiver/llm/adapters/openai_compat.py` and `ollama_native.py`, `CatalogTooNewError(RuntimeError)` in `src/diskarchiver/catalog/migrations.py`, `RulePackError(Exception)` in `src/diskarchiver/config.py`, `SchemaError(Exception)` in `src/diskarchiver/llm/validate.py`.
-- `Protocol` (from `typing`) is used for the one structural interface in the codebase — `Provider` in `src/diskarchiver/llm/protocol.py` — rather than an ABC. Duck-typing (`types.SimpleNamespace`) is preferred over Protocol/ABC everywhere else, especially in test fixtures (see `fake_platform` in `tests/conftest.py`).
+- `@dataclass(frozen=True)` for small immutable value objects returned from pure functions: `DirVerdict`, `SightingVerdict` (`src/diskarchiver/selection/rules.py:71-86`).
+- Mutable config/result objects use plain `@dataclass` with `field(default_factory=...)` for mutable defaults (`Config` in `src/diskarchiver/config.py:58`).
+- Duck-typed fakes (`types.SimpleNamespace`) stand in for real adapters in tests instead of formal Protocol/ABC mocks — see `fake_platform` in `tests/conftest.py:66`.
+- Custom exceptions subclass the narrowest sensible builtin and are named `<Noun>Error`/`<Noun>Refused`/`<Noun>Exceeded`, always with a docstring explaining *why* it exists (not just what it is): `RulePackError(Exception)` (`src/diskarchiver/config.py:104`), `CatalogTooNewError(RuntimeError)` (`src/diskarchiver/catalog/migrations.py:55`), `IntegrityError(Exception)` (`src/diskarchiver/cas/store.py:44`), `CleanupRefused(Exception)` (`src/diskarchiver/cas/cleanup.py:58`), `SensitiveInManifestError(RuntimeError)` (`src/diskarchiver/selection/manifest.py:34`), `CapExceeded(Exception)` (`src/diskarchiver/llm/estimate.py:73`), `SchemaError(Exception)` (`src/diskarchiver/llm/validate.py:17`), `LLMConfigError(Exception)` (`src/diskarchiver/llm/__init__.py:45`), `SnapshotError(Exception)` (`src/diskarchiver/snapshot.py:62`), `LocalHostError(ValueError)` (`src/diskarchiver/llm/adapters/ollama_native.py:53` and `openai_compat.py:54`).
 
 ## Code Style
 
 **Formatting:**
-- No `black`/formatter config found; `ruff` is configured for both linting and (implicitly) style enforcement via `[tool.ruff]` in `pyproject.toml`.
-- Line length: **100** characters (`line-length = 100`).
-- Target Python version: **py313** (`target-version = "py313"`), matching the `requires-python = ">=3.13"` in `[project]`.
+- No `black`/formatter config file present (no `.prettierrc`/formatter section beyond ruff). `ruff` is the sole style tool.
+- `pyproject.toml` `[tool.ruff]`: `line-length = 100`, `target-version = "py313"`.
+- `[tool.ruff.lint]` `select = ["E", "F", "I", "UP", "B"]` — pycodestyle errors, pyflakes, isort, pyupgrade, and bugbear. No `D` (pydocstyle) or `ANN` (annotations) rules enabled, but the codebase self-imposes both conventions anyway (see below).
+- `ruff check src tests` passes clean as of 2026-07-10 (`All checks passed!`) — keep it that way; run `ruff check` before considering a change done.
 
 **Linting:**
-- Ruff rule sets enabled (`[tool.ruff.lint] select`): `E` (pycodestyle errors), `F` (pyflakes), `I` (isort/import sorting), `UP` (pyupgrade — modern syntax), `B` (bugbear — common bug patterns).
-- `# noqa` is used sparingly (10 occurrences across `src/`) and always with an inline justification comment, e.g. `# noqa: ARG001 — fault-injection seam`, `# noqa: ARG001 — verdict is knob-driven, not path-driven`. Follow this pattern: never a bare `# noqa`.
-- Every module in `src/` opens with `from __future__ import annotations` — apply this to every new module for consistent lazy-evaluated type hints (required for `X | Y` union syntax compatibility and forward references).
+- Every module opens with `from __future__ import annotations` (PEP 563 deferred evaluation), enabling `str | None` / `dict[str, Any]` union syntax throughout on Python 3.13 without runtime cost. This is universal — new modules must include it as the first import.
+- Bugbear (`B`) is enabled, so mutable default arguments and other footguns are caught at lint time — this is why `Config` fields use `field(default_factory=lambda: copy.deepcopy(...))` rather than a bare mutable default (`src/diskarchiver/config.py:67-90`).
 
 ## Import Organization
 
-**Order (ruff `I` / isort-style, observed consistently):**
-1. `from __future__ import annotations` (always first, always present)
-2. stdlib imports (`os`, `sqlite3`, `uuid`, `contextlib`, `dataclasses`, `datetime`, `pathlib`, `typing`, `collections.abc`)
-3. third-party imports (`click`, `blake3`, `pytest`)
-4. first-party `diskarchiver` imports — absolute (`from diskarchiver.scan import hasher`) in `src/`, and relative (`from .. import events`, `from . import open_catalog`) within `src/diskarchiver/commands/` since those modules sit one package-level deep and reference siblings/parents directly.
+**Order (enforced by ruff `I`/isort):**
+1. `from __future__ import annotations` (always first, own line/group)
+2. stdlib (`sqlite3`, `json`, `contextlib`, `pathlib.Path`, `dataclasses`)
+3. third-party (`click`, `blake3`)
+4. first-party `diskarchiver.*` absolute imports
 
 **Path Aliases:**
-- None — no `sys.path` hacks or import aliasing beyond the standard `src/` layout declared in `[tool.hatch.build.targets.wheel] packages = ["src/diskarchiver"]`. Tests import the installed package as `diskarchiver.*` (editable install via `uv`), and test-only fixture helpers as bare `fixtures.*` (see `from fixtures.catalog_m1 import build_m1_catalog` in `tests/conftest.py`, resolved via `tests/` being on `sys.path` through pytest's rootdir insertion).
+- None — no `sys.path` tricks or package aliases. Internal imports are always absolute from the `diskarchiver` package root (`from diskarchiver.catalog.writer import CatalogWriter`, `from diskarchiver import events`) in library code, or explicit relative imports (`from . import __version__`, `from .commands import scan as impl`) inside `src/diskarchiver/cli.py` and `src/diskarchiver/commands/*.py` referring to sibling package members.
+- Command modules (`src/diskarchiver/commands/*.py`) import heavier submodules (`scan.pipeline`, `catalog.writer`) at module top since they're already inside the lazy-loaded command; only `cli.py` defers the `commands.*` import itself.
 
 ## Error Handling
 
 **Patterns:**
-- Narrow, purpose-built exception classes per failure domain rather than a shared base — each carries only the fields relevant to its failure (e.g. `IntegrityError` in `src/diskarchiver/cas/store.py` carries `expected_hex`/`actual_hex` hex-digest strings, never raw bytes, citing a security rule directly in the docstring: "V7: logs/errors carry hex + path only, never content").
-- Fail-safe defaults over exceptions where possible: `Capabilities` (`src/diskarchiver/llm/protocol.py`) defaults every capability to the pessimistic value (`enforces_grammar=False`, `tokens_per_sec=None`) rather than raising when unprobed.
-- Closed-vocabulary guards raise `ValueError` immediately at the boundary rather than allowing an invalid value to propagate: `skip()` in `src/diskarchiver/disposition/rules.py` raises `ValueError` for any reason string outside the frozen `SKIP_REASONS` set, citing the specific threat-register id in the docstring (`T-02-04-05`).
-- Crash-safety / atomicity is enforced with a strict temp-file-then-`os.replace` pattern: write to a `.tmp-*` sibling, `fsync`, verify, then atomic rename — never write directly to the final path. See `_verify_and_publish` and `hash_and_tee_temp` in `src/diskarchiver/cas/store.py`. On any `OSError` during the write, the partial temp is unlinked before the exception is re-raised (never left as debris).
-- CLI-boundary errors are translated to `click.ClickException` (see `commands/ingest.py`, `commands/capture.py`) so the user sees a clean CLI-level message rather than a raw traceback; lower layers still raise typed exceptions (`IntegrityError`, `SnapshotError`, etc.) that the command layer catches and translates.
-- Docstrings consistently state the exact raise condition and reference the relevant SPEC/design-decision ID (e.g. "Raises `SnapshotError` on any failure so the caller aborts BEFORE any..." in `src/diskarchiver/snapshot.py`) — follow this pattern for new error paths so intent stays traceable to the contract.
+- CLI-facing errors are surfaced as `click.ClickException(msg)` with a human-actionable message that references the relevant FR/spec tag, never a raw traceback — e.g. `src/diskarchiver/commands/scan.py:55` (`no registered drive with slug ...`), `:58` (missing attach binding), `:67` (SMART prefail block), `cli.py:164` (unconfigured destination).
+- Internal/library errors that are genuine invariant violations raise domain-specific exceptions (see the `<Noun>Error` list above) with a docstring explaining the failure-closed rationale, not bare `Exception`/`ValueError` unless the vocabulary is intentionally generic (`rules.skip()` raises plain `ValueError` for an unknown reason — `src/diskarchiver/selection/rules.py:48-56`).
+- **Fail-closed vs. graceful-degrade is a deliberate, documented split**: correctness-critical inputs (rule packs, schema validation) fail closed — raise rather than silently return an empty/default result (`RulePackError` docstring, `src/diskarchiver/config.py:104-113`). Optional platform capability probes degrade gracefully instead (e.g. `resolve_device_node` defaults to identity, `inhibit_sleep` no-ops when absent — `tests/conftest.py:101-108`). When adding a new failure path, decide explicitly which posture applies and say so in the docstring/comment.
+- Long-running commands that own a writer thread wrap the pipeline call in `try/except Exception`, translate the caught exception into a `click.ClickException` with `raise ... from exc` (preserving the chain), and — before re-raising — perform a best-effort audit write (`UPDATE ... SET status='interrupted'` + `events.emit(...)` + `conn.commit()`) wrapped in `with contextlib.suppress(Exception):` so a failure while recording the failure can never mask the original error. See `src/diskarchiver/commands/scan.py:174-213` for the canonical example; replicate this shape for any new command that owns a `CatalogWriter`.
+- Errors during a scan/ingest never leave state in a permanently-broken condition: generations are marked `'interrupted'` (resumable) rather than deleted or left `'running'` forever — this is a hard convention tied to NFR-2 (completeness/liveness under interruption).
+- `contextlib.suppress(Exception)` is used narrowly and only around best-effort audit/cleanup code that must not itself crash the error path — not as a general error-swallowing idiom. Do not use it around primary business logic.
 
 ## Logging
 
-**Framework:** No `logging` module usage in the general codebase (`grep` found no `import logging` outside two disposition modules' docstrings/comments referencing the concept). Structured logging is instead a first-class, deliberately-designed audit mechanism.
+**Framework:** No `logging` module usage found; the tool has no stdlib-logger-based logging.
 
 **Patterns:**
-- All state-changing operations are recorded through `src/diskarchiver/events.py`'s `emit()` function — a dual-write inside the caller's open DB transaction: one row in the `events` SQLite table AND one JSONL line appended to `<catalog-stem>.events.jsonl` alongside the catalog file. The JSONL write happens **before** commit, so a JSONL failure aborts the whole operation and rolls back the DB row — this guarantees the event-row count and JSONL-line count never diverge (no audit-trail gap, FR-R2/FR-R4).
-- Do not add ad-hoc `print()` or `logging.info()` calls for state changes — route them through `events.emit(conn, kind, subject, detail)` so they participate in the audit trail and are queryable from the catalog.
-- Diagnostic/progress output for the user goes through `click.echo` in the command layer, not logging.
+- All auditable state changes go through `diskarchiver.events.emit(conn, kind, subject, detail=None, actor=DEFAULT_ACTOR)` (`src/diskarchiver/events.py:58`), which performs a **dual write** — one `events` table row plus one JSONL line appended to `<catalog-stem>.events.jsonl` — inside the *caller's own open transaction*, before the caller commits. This is the audit-trail convention (FR-R2/FR-R4): any new mutating operation must call `events.emit(...)` before its `conn.commit()`, using a `kind` string that names the operation (`"scan-open"`, `"scan-interrupted"`, `"selection-compose"`, `"health-halt"`) and a `detail` dict of JSON-serializable context.
+- User-facing output goes through `click.echo(line)` via each command's `run()` returning `list[str]` and `cli.py`'s `_echo()` helper (`src/diskarchiver/cli.py:45-47`) — never `print()`.
+- No separate structured application logger; the JSONL event sink *is* the log, deliberately placed beside the catalog file (D-16) rather than a conventional log directory.
 
 ## Comments
 
 **When to Comment:**
-- Module-level docstrings are mandatory and substantial — every module opens with a docstring explaining *why* the module exists, which SPEC requirement/design-decision/threat-register ID it satisfies, and what invariant it upholds. Cite IDs directly, e.g. `FR-I1/FR-I4/D2-15`, `NFR-1/DD-5`, `G1`, `T-02-04-05`. New modules should follow this pattern — do not write bare one-line docstrings for anything touching correctness, safety, or the audit trail.
-- Inline comments explain *why*, not *what* — e.g. `# never-stage-known: no re-copy, so inode + mtime are unchanged` rather than restating the assertion. Use inline comments to tie a specific line back to a spec clause when the connection isn't obvious from the code alone.
-- `#:` Sphinx-style attribute comments annotate module-level constants and dataclass fields so they render as documented attributes: `#: Byte-copy chunk for the source→temp copy in :func:\`stage_object\`.` above `_COPY_CHUNK_BYTES` in `src/diskarchiver/cas/store.py`.
+- Comments are dense and consistently explain **why**, tying back to spec identifiers (`FR-*`, `NFR-*`, `D-*`/`D2-*`/`D3-*`, `G*`, `T-*` threat-register IDs) — e.g. nearly every non-trivial line in `src/diskarchiver/selection/rules.py` and `src/diskarchiver/commands/scan.py` cites the requirement it satisfies. When touching this code, preserve or add the relevant spec tag rather than writing a plain restatement of the code.
+- Inline `#` comments call out performance-critical rationale explicitly, including regressions caught in production use (e.g. `src/diskarchiver/selection/rules.py:372-378`: "Previously ... ran per file, making a D-file directory cost ~D² (killed a 20k-file dir at 44 min CPU)"). Follow this pattern when fixing a perf bug: state the old behavior, the cost, and the fix in a comment near the fixed code.
+- Section-divider comments (`# ── <title> ────...`) partition long modules into logical groups, e.g. `src/diskarchiver/selection/rules.py:184`, `tests/unit/test_selection.py:30/55/101`. Use this style for grouping related functions/tests rather than splitting into many tiny files.
 
 **Docstrings:**
-- Google/NumPy-hybrid narrative style (not strict Args/Returns blocks everywhere, but `Args:` sections do appear for public constructors, e.g. `MockProvider.__init__` in `src/diskarchiver/llm/adapters/mock.py`).
-- Cross-references use reST role syntax: `:class:\`IntegrityError\``, `:func:\`stage_object\``, `:mod:\`multi_drive\``. Follow this for any new cross-module reference in a docstring.
-- Function docstrings state the contract in the first line (one-sentence summary), then an expanded paragraph covering edge cases, ordering guarantees, and safety invariants — see `stage_object`, `finalize_published_temp`, `_verify_and_publish` in `src/diskarchiver/cas/store.py` for the canonical shape to replicate.
+- Every module has a triple-quoted module docstring (first statement) explaining the module's purpose, its correctness rationale, and cross-references to spec IDs/threat-register entries — see `src/diskarchiver/selection/rules.py:1-23`, `src/diskarchiver/events.py:1-23`. New modules must include one.
+- Public functions/classes get a docstring: one-line summary, blank line, then rationale/behavior detail. Sphinx-style cross-refs are used (`:func:`, `:class:`, `:data:`, `:mod:`) even though there is no visible Sphinx build config — treat these as the documentation convention regardless (`src/diskarchiver/selection/rules.py:48-56`, `src/diskarchiver/llm/adapters/mock.py:18-29`).
+- `Args:`-style docstring sections appear on classes/functions with several constructor knobs (Google-style, not NumPy-style): `MockProvider.__init__` in `src/diskarchiver/llm/adapters/mock.py:21-29`.
 
 ## Function Design
 
-**Size:** Functions are kept focused on one operation; larger files (e.g. `src/diskarchiver/platform/base.py` at 507 lines, `src/diskarchiver/cli.py` at 478 lines) are large because they aggregate many small, single-purpose functions/commands, not because individual functions are long.
+**Size:** Functions are allowed to be long when they represent one linear, heavily-audited transaction (e.g. `commands/scan.py`'s `run()` is ~250 lines covering resume logic, health gating, writer lifecycle, and audit events as a single atomic narrative) — the convention favors readability of the full transactional story over splitting into many small private helpers, but pure/composable logic (e.g. `classify_directory`, `sighting_verdict`) IS factored into small, independently-testable pure functions. Split out a pure helper when the logic can be unit-tested without a catalog connection; keep DB-transaction orchestration inline in the command's `run()`.
 
-**Parameters:**
-- Keyword-only parameters (`*,`) are used for anything beyond the primary positional subject, to prevent positional-argument confusion at call sites: `def stage_object(src_path, staging_root, expected_hash, *, hash_fn=hasher.hash_file)`.
-- Dependency-injection-style default parameters are the standard seam for testability/fault-injection rather than mocking frameworks: `hash_fn: HashFn = hasher.hash_file` lets tests pass a `corrupting` callable to simulate integrity failures (see `test_stage_object_integrity_error_leaves_no_final_no_temp` in `tests/unit/test_cas_store.py`).
-- Type hints are mandatory on every parameter and return value, using PEP 604 union syntax (`str | None`) enabled by `from __future__ import annotations`.
+**Parameters:** Keyword-only parameters (`*,`) are used for optional/rarely-varied knobs on public functions, e.g. `MockProvider.__init__(self, *, enforces_grammar=True, vision=False, ...)` (`src/diskarchiver/llm/adapters/mock.py:31-39`), `HealthMonitor(media_kind, cfg.health_profiles, accept_risk=accept_risk)`. Required positional args stay positional; everything with a sensible default is keyword-only.
 
-**Return Values:**
-- Multi-field results are returned as frozen dataclasses rather than tuples or dicts, so fields are named and immutable: `StageResult(hash, size, already_known, published)` in `src/diskarchiver/cas/store.py`, `DirVerdict(verdict, reason, rule_id)` in `src/diskarchiver/disposition/rules.py`.
-- Boolean outcome flags are named for what they assert, not generic (`already_known`, `published`) — avoid generic `success`/`ok` flags when a more specific name communicates the actual state transition.
+**Return Values:** Command `run()` functions return `list[str]` (lines for `cli.py` to echo) rather than printing directly, keeping command implementations testable without a `CliRunner`. Pure classification functions return small frozen dataclasses (`DirVerdict`, `SightingVerdict`) rather than tuples, so fields are named at call sites.
 
 ## Module Design
 
-**Exports:** No `__all__` lists observed; modules rely on leading-underscore convention (`_copy`, `_verify_and_publish`) to mark internal-only names. Public API is whatever lacks a leading underscore.
+**Exports:** No `__all__` lists observed; modules rely on leading-underscore convention to mark private names, and everything else is importable. Import specific names (`from diskarchiver.selection import rules`, then `rules.KEEP`) rather than `from module import *`.
 
-**Barrel Files:** `src/diskarchiver/commands/__init__.py` acts as a small shared-helper module for the command layer (exposes `open_catalog`, imported via `from . import open_catalog` in sibling command modules) rather than a full re-export barrel. Feature packages (`cas/`, `catalog/`, `classify/`, `disposition/`, `llm/`) are imported by submodule path (`from diskarchiver.cas import store`), not via package-level re-exports — follow this pattern rather than adding re-exports to `__init__.py` files.
+**Barrel Files:** `__init__.py` files are minimal — `src/diskarchiver/__init__.py` and `src/diskarchiver/commands/__init__.py` expose small shared helpers (`__version__`, `open_catalog`, `resolve_platform`) rather than re-exporting the whole package surface. Package `__init__.py` under feature dirs (`selection/__init__.py`, `scan/__init__.py`, `catalog/__init__.py`) are effectively empty markers — submodules are imported explicitly (`from diskarchiver.selection import rules`), not through the package `__init__`.
 
 ---
 
-*Convention analysis: 2026-07-09*
+*Convention analysis: 2026-07-10*

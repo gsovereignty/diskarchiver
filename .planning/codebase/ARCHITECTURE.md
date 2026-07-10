@@ -1,296 +1,417 @@
-<!-- refreshed: 2026-07-09 -->
+<!-- refreshed: 2026-07-10 -->
 # Architecture
 
-**Analysis Date:** 2026-07-09
+**Analysis Date:** 2026-07-10
 
 ## System Overview
 
 ```text
-┌───────────────────────────────────────────────────────────────────────────┐
-│                          CLI Layer (click group)                          │
-│                         `src/diskarchiver/cli.py`                         │
-│  register / attach / scan / status / capture / ingest / preflight-dest /  │
-│  dupes / estimate / report / export / classify / pilot / approve / reject │
-│  / snapshot — each verb lazy-imports its command module and echoes its    │
-│  `list[str]` return.                                                      │
-└───────────────────┬─────────────────────────────────────────────────────┘
-                     │  ctx.obj["config_path"] (--config override, D-16)
-                     ▼
-┌───────────────────────────────────────────────────────────────────────────┐
-│                    Command Layer (one module per verb)                    │
-│                     `src/diskarchiver/commands/*.py`                      │
-│  `run(config_path, ...) -> list[str]`; raises click.ClickException on     │
-│  user error. Shared helpers (`open_catalog`, `resolve_platform`,          │
-│  `slugify`) live in `commands/__init__.py`.                               │
-└──────┬──────────────┬───────────────┬──────────────┬─────────────────────┘
-       │              │               │              │
-       ▼              ▼               ▼              ▼
-┌────────────┐ ┌──────────────┐ ┌────────────┐ ┌─────────────────────────┐
-│  scan/*    │ │  cas/*       │ │disposition/│ │  classify/* + llm/* +   │
-│ (walk+hash │ │ (content-    │ │ + dedup/   │ │  vision/* + feedback/*  │
-│  pipeline) │ │  addressed   │ │ (keep/skip │ │  (Tier-1 rules, Tier-2  │
-│            │ │  staging)    │ │  verdicts) │ │  LLM, vision, mining)   │
-│`scan/      │ │`cas/store.py`│ │`disposition│ │`classify/placement_    │
-│ pipeline.py│ │`cas/tee.py`  │ │ /rules.py` │ │ rules.py`, `classify/   │
-│`scan/      │ │`cas/         │ │`disposition│ │ tier2.py`, `llm/*`,     │
-│ walk.py`   │ │ cleanup.py`  │ │ /decisions.│ │ `vision/classify.py`    │
-│`scan/      │ │              │ │ py`        │ │                         │
-│ hasher.py` │ │              │ │            │ │                         │
-└──────┬─────┘ └──────┬───────┘ └─────┬──────┘ └──────────┬──────────────┘
-       │              │               │                   │
-       └──────────────┴───────┬───────┴───────────────────┘
-                               ▼
-┌───────────────────────────────────────────────────────────────────────────┐
-│              Catalog Layer — single SQLite writer (Pattern 1)             │
-│                       `src/diskarchiver/catalog/*.py`                     │
-│  `db.connect`/`connect_readonly` (WAL) → `migrations.apply` (forward-only,│
-│  user_version-keyed) → one `CatalogWriter` thread drains a bounded queue  │
-│  of `(sql, rows)` batches and commits every 500 rows / 5 s.               │
-└───────────────────┬─────────────────────────────────────────────────────┘
-                     │
-                     ▼
-┌───────────────────────────────────────────────────────────────────────────┐
-│         Destination filesystem: staging/ + INGEST/ + archive/             │
-│  (one filesystem, DD-3) — `catalog.sqlite` + `<stem>.events.jsonl`        │
-│  audit sink sit alongside the catalog; CAS objects sharded under         │
-│  `staging/objects/<hex[:2]>/<hex>`.                                      │
-└───────────────────────────────────────────────────────────────────────────┘
-
-        Cross-cutting: `platform/*` (OS boundary, DD-11) is called from
-        `scan/`, `cas/`, `disposition/` (Time Machine) — never imported by
-        the catalog or CLI layers directly except via `resolve_platform()`.
+┌─────────────────────────────────────────────────────────────────────────┐
+│                         CLI (click group)                                │
+│                         `src/diskarchiver/cli.py`                        │
+│  register / attach / scan / status / capture / ingest / preflight-dest / │
+│  dupes / estimate / report / export / classify / pilot / approve /       │
+│  reject / snapshot                                                       │
+└───────────────┬───────────────────────────────────────────────────────────┘
+                │  each verb: `from .commands import <verb> as impl; impl.run(...)`
+                ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│                    Commands (one module per verb)                        │
+│                    `src/diskarchiver/commands/*.py`                      │
+│  Thin orchestration only: `open_catalog()` -> call feature package(s) -> │
+│  `events.emit()` -> `conn.commit()` -> return list[str] of output lines  │
+└───────────────┬───────────────────────────────────┬─────────────────────┘
+                │                                    │
+                ▼                                    ▼
+┌───────────────────────────────┐   ┌──────────────────────────────────────┐
+│   Feature packages (pure /     │   │   Platform boundary (DD-11)          │
+│   catalog-only business logic) │   │   `src/diskarchiver/platform/`       │
+│                                 │   │   base.py (ABC) / macos.py (full) /  │
+│  scan/       — walk+hash+sniff │   │   linux.py, windows.py (skeletal)    │
+│  selection/  — Tier-1 keep/skip│   └──────────────────────────────────────┘
+│  classify/   — Tier-1/2 placemt│
+│  cas/        — CAS staging     │   ┌──────────────────────────────────────┐
+│  dedup/      — dedup reports   │   │   LLM provider layer (NFR-11)        │
+│  feedback/   — FR-C7 mining    │   │   `src/diskarchiver/llm/`            │
+│  vision/     — optional vision │   │   protocol.py (Provider contract) +  │
+└───────────────┬─────────────────┘   │   adapters/ (mock, openai_compat,   │
+                │                     │   ollama_native) — LOCAL-ONLY guard  │
+                ▼                     └──────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│              Catalog (single source of truth, DD-1)                      │
+│              `src/diskarchiver/catalog/`                                 │
+│  db.py (connection factory, WAL) -> migrations.py (forward-only) ->      │
+│  writer.py (ONE writer thread, batched commits) -> schema*.sql           │
+│  events.py (dual-write audit: `events` table + `<catalog>.events.jsonl`) │
+└───────────────┬───────────────────────────────────┬─────────────────────┘
+                │                                    │
+                ▼                                    ▼
+┌───────────────────────────────┐   ┌──────────────────────────────────────┐
+│  catalog.sqlite (WAL)          │   │  Destination filesystem               │
+│  one file, single writer       │   │  staging/objects/<hex[:2]>/<hex>      │
+│                                 │   │  (content-addressed, atomic rename)   │
+└───────────────────────────────┘   └──────────────────────────────────────┘
 ```
 
 ## Component Responsibilities
 
 | Component | Responsibility | File |
 |-----------|----------------|------|
-| CLI group | Parses argv, resolves `--config`, delegates to command `run()` | `src/diskarchiver/cli.py` |
-| Config loader | Merges baked defaults + TOML overlay (`diskarchiver.toml`) + rule packs | `src/diskarchiver/config.py` |
-| Command modules | One `run()` per verb: orchestrates catalog open, pipeline, audit, commit | `src/diskarchiver/commands/*.py` |
-| Catalog connection factory | WAL PRAGMAs, autocommit toggling, read-only URI connections | `src/diskarchiver/catalog/db.py` |
-| Migrations | Forward-only schema evolution keyed on `PRAGMA user_version` | `src/diskarchiver/catalog/migrations.py` |
-| CatalogWriter | The ONE write connection; batches `(sql, rows)` into short WAL transactions | `src/diskarchiver/catalog/writer.py` |
-| Events | Dual-write audit trail: `events` table row + JSONL line, same transaction | `src/diskarchiver/events.py` |
-| Platform boundary | ABC hiding all OS-specific mount/SMART/sleep-inhibit/path-probe behavior | `src/diskarchiver/platform/base.py`, `macos.py`, `linux.py`, `windows.py` |
-| Scan pipeline | Walk → hash (BLAKE3) → signal-sniff → submit row via writer | `src/diskarchiver/scan/pipeline.py`, `walk.py`, `hasher.py`, `signals.py`, `health.py` |
-| Fused capture pipeline | Scan + single-read tee into CAS + disposition compose | `src/diskarchiver/scan/capture.py`, `commands/capture.py` |
-| CAS store | Write-path-verified, atomic-rename content-addressed object store | `src/diskarchiver/cas/store.py`, `tee.py`, `cleanup.py` |
-| Disposition | Keep/skip verdict composition, junk/bundle/sensitive rules, dir-decision cascade | `src/diskarchiver/disposition/rules.py`, `decisions.py`, `junk.py`, `bundles.py`, `sensitive.py`, `manifest.py`, `timemachine.py`, `treehash.py` |
-| Classification | Tier-1 deterministic placement, Tier-2 LLM orchestration, coverage/pilot reporting | `src/diskarchiver/classify/placement_rules.py`, `tier2.py`, `pilot.py`, `coverage.py`, `tree_verdict.py`, `provenance.py`, `excerpt.py` |
-| LLM provider layer | Protocol + adapters (mock/openai_compat/ollama) selected purely by config | `src/diskarchiver/llm/protocol.py`, `__init__.py` (`get_provider`), `adapters/*.py`, `batch.py`, `retry.py`, `schema.py`, `validate.py`, `prompt.py`, `estimate.py` |
-| Vision slice | Optional thumbnail generation + coarse EXIF-less image routing | `src/diskarchiver/vision/classify.py`, `thumbnails.py` |
-| Feedback mining | Mines human corrections into few-shot exemplars / candidate Tier-1 rules | `src/diskarchiver/feedback/miner.py` |
-| Dedup reporting | Cross-drive duplicate factor, largest duplicate groups | `src/diskarchiver/dedup/reports.py` |
-| Snapshot | Safe snapshot of the live-WAL catalog for external inspection | `src/diskarchiver/snapshot.py` |
-| Identity | Volume identity capture/matching helpers used by register/attach | `src/diskarchiver/identity.py` |
+| CLI group | Parses argv, resolves `--config` override, dispatches to `commands` | `src/diskarchiver/cli.py` |
+| Commands | One `run(config_path, ...) -> list[str]` per verb; orchestration only | `src/diskarchiver/commands/*.py` |
+| Config loader | TOML overlay onto baked defaults; loads versioned rule packs | `src/diskarchiver/config.py` |
+| Catalog connection factory | WAL PRAGMAs, RW vs read-only connections | `src/diskarchiver/catalog/db.py` |
+| Schema migrations | Forward-only, keyed on `PRAGMA user_version` | `src/diskarchiver/catalog/migrations.py` |
+| Catalog writer | The ONE write connection; batches `(sql, rows)` by count/time | `src/diskarchiver/catalog/writer.py` |
+| Audit events | Dual-write: `events` table row + JSONL line, same transaction | `src/diskarchiver/events.py` |
+| Scan pipeline | Read-only walk + BLAKE3 hash + inline MIME/EXIF signal capture | `src/diskarchiver/scan/pipeline.py`, `src/diskarchiver/scan/capture.py` |
+| Walk | Deterministic byte-lex recursive filesystem walk | `src/diskarchiver/scan/walk.py` |
+| Health monitor | SMART tri-state + read-latency retry-storm halt (per-drive) | `src/diskarchiver/scan/health.py` |
+| Exclude matcher | Path-exclusion patterns (still enumerated, never hashed) | `src/diskarchiver/scan/exclude.py` |
+| CAS store | Write-path-verified, atomic-rename object store | `src/diskarchiver/cas/store.py` |
+| CAS tee pool | Bounded destination-write worker pool shared across drives | `src/diskarchiver/cas/tee.py` |
+| Selection engine | Tier-1 keep/skip vocabulary, directory verdicts, keep-dominance | `src/diskarchiver/selection/rules.py` |
+| Sensitive detector | Wallet/mnemonic detection (most G1-critical detector) | `src/diskarchiver/selection/sensitive.py` |
+| Gate-1 ledger | Directory-decision approve/reject cascade | `src/diskarchiver/selection/decisions.py` |
+| Tier-1 placement | Deterministic placement into the 9-bucket taxonomy | `src/diskarchiver/classify/placement_rules.py` |
+| Tier-2 orchestration | LLM selection-tree + placement-remainder passes | `src/diskarchiver/classify/tier2.py` |
+| Coverage/taxonomy-fit | Read-only FR-C2/D3-12 reporting queries | `src/diskarchiver/classify/coverage.py` |
+| Label-free M2 gate | Coverage + taxonomy-fit + zero-unreviewed-skip + rule-agreement scorer | `src/diskarchiver/classify/pilot.py` |
+| LLM provider factory | Selects adapter from config; local-only host guard | `src/diskarchiver/llm/__init__.py` |
+| LLM Provider protocol | `probe` / `classify_batch` / `estimate_run` contract | `src/diskarchiver/llm/protocol.py` |
+| Retry ladder | parse→repair→single→review, never drops/duplicates | `src/diskarchiver/llm/retry.py` |
+| Platform adapter | The ONLY OS boundary (mount, SMART, volume identity) | `src/diskarchiver/platform/base.py`, `macos.py` |
+| Dedup reports | Cross-drive duplicate factor + novelty queries | `src/diskarchiver/dedup/reports.py` |
+| Feedback miner | Mines manual corrections into few-shot exemplars | `src/diskarchiver/feedback/miner.py` |
+| Vision slice | Optional, de-scopable thumbnail + coarse image routing | `src/diskarchiver/vision/classify.py`, `thumbnails.py` |
 
 ## Pattern Overview
 
-**Overall:** Layered CLI-over-SQLite pipeline architecture with a single-writer concurrency model and a hard platform-abstraction seam. Not a web app, not a service (except the future `watch` daemon) — a long-running batch/CLI tool where each verb is a discrete, resumable unit of work against a durable SQLite catalog.
+**Overall:** Layered pipeline architecture around a single embedded SQLite
+catalog acting as the system of record (DD-1). A `click` CLI is a thin dispatch
+shell over one-module-per-verb command handlers, which call into pure/catalog-only
+feature packages. There is no web framework, no ORM, no service boundary — this
+is a single-process, single-user CLI tool with concurrency internal to one run
+(thread pool for I/O-bound drive scanning, one dedicated writer thread for all
+SQLite writes).
 
 **Key Characteristics:**
-- **Single writer, many readers** (SPEC §11.1, "Pattern 1"): exactly one `CatalogWriter` thread ever opens a write connection; every mutating command creates its own writer instance scoped to that command's run, closes it before touching the connection again, and readers use separate `connect_readonly()` URI connections that never block on WAL writers.
-- **Catalog-as-checkpoint resume** (D-13/D-14): there is no separate journal/checkpoint file — the last committed batch of rows IS the resume point. Every `scan_id`/generation is resumable by re-deriving `skip_paths` from already-written rows.
-- **Fail-closed on config-shaped inputs, fail-safe/degrade on environment probes**: rule packs (`config.RulePackError`) and the LLM local-only guard (`llm.LLMConfigError`) raise hard on malformed/misconfigured input; platform capability probes (SMART, path-length floors, provider `Capabilities`) default to conservative-but-non-fatal values so an unprobed environment degrades gracefully instead of crashing.
-- **One process-wide OS boundary** (`platform.Platform`, DD-11): no module outside `platform/` calls `diskutil`/`smartctl`/OS-specific `os.stat` quirks directly.
-- **Extend-only schema evolution** (R-OQ2): migrations `CREATE TABLE/INDEX/VIEW IF NOT EXISTS` new M1+ structures onto the frozen M0 baseline rather than rewriting it; only migration 4 (`schema_scan_exclude.sql`) uses an `ALTER TABLE` to add a single column, and the base `schema.sql` stays frozen so a fresh DB never double-adds it.
-- **Content-addressed, write-verified staging** (FR-I1/I4): nothing is ever "in the archive" until its bytes are re-hashed from the destination copy and atomically renamed into place; a crash leaves at most an orphaned `.tmp-*` sibling, never a partial-final object.
-- **Audit-everything dual write** (FR-R2): every mutating operation emits one `events` row + one JSONL line in the same transaction as the row it explains, so the two can never diverge.
+- **Single-writer discipline (SPEC §11.1):** exactly one `sqlite3.Connection` is
+  ever opened for writes per process; it is handed to one
+  `CatalogWriter` (`src/diskarchiver/catalog/writer.py`) thread. All feature
+  packages funnel writes through `writer.submit(sql, rows)` — never a second
+  write connection. Readers use separate read-only WAL connections
+  (`db.connect_readonly`) that never block the writer.
+- **Catalog-as-checkpoint resume:** no separate journal/checkpoint file. A
+  committed batch row IS the checkpoint; a `kill -9` costs at most one
+  in-flight uncommitted batch (batched at 500 rows / 5s, whichever first).
+- **Fail-closed on correctness-critical inputs, fail-safe on capability probes:**
+  rule packs (`config.load_rule_pack`) raise `RulePackError` rather than
+  silently degrading to empty; unfamiliar disk-health/LLM-capability signals
+  default to the conservative branch (e.g. `enforces_grammar=False`,
+  SMART `unavailable` never maps to healthy).
+- **Closed vocabularies enforced in code, not just in the DB schema:**
+  `selection/rules.py`'s `SKIP_REASONS` and `classify/placement_rules.py`'s
+  `NINE_BUCKETS` refuse any value outside the frozen set before it can reach
+  `classifications.category`.
+- **One filesystem, atomic rename, never a second copy** (DD-3): `staging/`,
+  `INGEST/`, and `archive/` are required to share a filesystem so
+  materialization into the CAS is `os.replace`, never copy+verify+copy again.
+- **Platform is the only OS seam (DD-11):** `scan/`, `selection/`, `catalog/`,
+  `cli.py` never call `diskutil`/`smartctl`/OS-specific stat quirks directly;
+  everything routes through the `Platform` ABC (`platform/base.py`) resolved
+  lazily via `commands.resolve_platform()`.
+- **Local-only LLM boundary (DD-12/NFR-11):** `llm.get_provider()` is the single
+  factory; it rejects any provider configured against a non-loopback host
+  before importing the concrete adapter. Concrete providers never read the CAS
+  or a source path directly — callers assemble item data upstream.
+- **Fused vs. separate write paths (D2-10/D2-12/D2-13):** `capture` (single
+  read: hash + tee into CAS) is the fast campaign path; `scan` (hash only) +
+  `ingest` (separate CAS staging) is the fallback/index-only path used when no
+  destination is reachable. Both converge on the same `objects`/`classifications`
+  schema so downstream classify/dedup/report logic is path-agnostic.
 
 ## Layers
 
-**CLI (`src/diskarchiver/cli.py`):**
-- Purpose: argument parsing, top-level `--config` resolution, thin `_echo()` of each command's returned lines.
-- Contains: one `@main.command()` function per verb; each lazy-imports its `commands.<verb>` module inside the function body (keeps CLI import time cheap and avoids import cycles).
-- Depends on: `diskarchiver.commands.*`, `diskarchiver.config` (only for the `preflight-dest` destination check).
-- Used by: the `diskarchiver` console-script entry point (`pyproject.toml` `[project.scripts]`).
+**CLI layer:**
+- Purpose: argv parsing, help text, `--config` resolution
+- Location: `src/diskarchiver/cli.py`
+- Contains: one `@main.command()` function per verb; each imports its `commands`
+  module lazily inside the function body (avoids import cost/cycles for unused
+  verbs) and echoes the returned `list[str]`
+- Depends on: `diskarchiver.commands.*`, `diskarchiver.config`
+- Used by: the `diskarchiver` console-script entry point (`pyproject.toml`
+  `[project.scripts]`)
 
-**Commands (`src/diskarchiver/commands/*.py`):**
-- Purpose: orchestrate one verb end-to-end — open catalog, validate drive/slug state, run the relevant pipeline, emit audit events, commit, close.
-- Location: `src/diskarchiver/commands/`.
-- Contains: one module per verb (`register.py`, `attach.py`, `scan.py`, `status.py`, `capture.py`, `ingest.py`, `preflight_dest.py`, `dupes.py`, `estimate.py`, `report.py`, `export.py`, `classify.py`, `pilot.py`, `approve.py`, `reject.py`, `snapshot.py`), plus shared helpers in `__init__.py` (`open_catalog`, `resolve_platform`, `slugify`, `slug_taken`, `unique_slug`).
-- Depends on: `catalog/`, `scan/`, `cas/`, `disposition/`, `classify/`, `llm/`, `vision/`, `feedback/`, `platform/`, `config.py`, `events.py`.
-- Used by: `cli.py` only (never imported by lower layers — no upward dependency).
+**Commands layer:**
+- Purpose: orchestrate one verb end-to-end: resolve catalog/config, call feature
+  packages in the right order, wrap the DB writer lifecycle, emit an audit event,
+  commit, and render human/`--json` output
+- Location: `src/diskarchiver/commands/`
+- Contains: `run(config_path, ...) -> list[str]` per module; raises
+  `click.ClickException` for user errors (never a raw traceback)
+- Depends on: `catalog/`, feature packages (`scan`, `selection`, `classify`,
+  `cas`, `dedup`, `llm`, `vision`, `feedback`), `platform` (via
+  `commands.resolve_platform()`)
+- Used by: `cli.py` only
 
-**Catalog (`src/diskarchiver/catalog/*.py`):**
-- Purpose: own the SQLite connection lifecycle, schema, and the single write path.
-- Contains: `db.py` (connect/connect_readonly + PRAGMAs), `migrations.py` (forward-only DDL application), `writer.py` (`CatalogWriter` — the sole write-batching thread), `schema.sql`/`schema_m1.sql`/`schema_dir_decisions.sql`/`schema_scan_exclude.sql` (DDL scripts applied by migration number).
-- Depends on: stdlib `sqlite3` only.
-- Used by: every command module; `events.py`; `scan/pipeline.py` and `scan/capture.py` (via the writer object passed in, never their own connection).
+**Catalog layer:**
+- Purpose: single source of truth (DD-1); connection management, schema,
+  single-writer serialization, audit trail
+- Location: `src/diskarchiver/catalog/`, plus top-level `src/diskarchiver/events.py`
+- Contains: `db.py` (connect/connect_readonly), `migrations.py` (forward-only,
+  `PRAGMA user_version`-keyed), `writer.py` (the one writer thread),
+  `schema*.sql` (frozen base + additive extension files)
+- Depends on: stdlib `sqlite3` only
+- Used by: every command and every feature package that mutates state
 
-**Platform (`src/diskarchiver/platform/*.py`):**
-- Purpose: the ONLY place OS-specific behavior lives (DD-11) — mount/unmount, read-only remount, SMART probing, sleep inhibition, destination capability probing, Time Machine snapshot enumeration.
-- Contains: `base.py` (the `Platform` ABC + shared value types: `VolumeIdentity`, `SmartResult`, `ReadOnlyResult`, `DestinationCapabilities`, `TimeMachineSnapshot`), `macos.py`/`linux.py`/`windows.py` (concrete adapters), `__init__.py` (`get_platform()` factory + re-exports).
-- Depends on: stdlib only (`shutil`, `os`, `subprocess` inside concrete adapters).
-- Used by: `commands.resolve_platform()` (lazy, testable/monkeypatchable), `scan/walk.py`, `scan/capture.py`, `disposition/timemachine.py`.
+**Feature packages (business logic, pure or catalog-only):**
+- Purpose: implement the domain rules — what to scan, what to keep/skip, where
+  to place it, how to dedupe/report
+- Location: `src/diskarchiver/scan/`, `selection/`, `classify/`, `cas/`,
+  `dedup/`, `feedback/`, `vision/`
+- Contains: deterministic rule engines, pipeline functions taking an already-open
+  connection/writer, no CLI/click imports
+- Depends on: `catalog.writer.CatalogWriter`, `events.emit`, config rule packs;
+  `scan/` and `cas/` additionally touch the filesystem directly (read-only
+  source, write-only destination)
+- Used by: `commands/*`
 
-**Scan (`src/diskarchiver/scan/*.py`):**
-- Purpose: read-only drive traversal, per-file hashing, signal extraction (MIME/kind/EXIF), health monitoring, path-exclusion matching.
-- Contains: `walk.py` (deterministic byte-lex directory walk), `hasher.py` (BLAKE3, single/multi-threaded cutoff), `signals.py` (MIME sniff, EXIF batch via `exiftool -stay_open`, text-encoding sniff), `health.py` (per-drive `HealthMonitor`, SMART interpretation), `exclude.py` (`ExcludeMatcher`), `pipeline.py` (`scan_drive` — walk+hash+submit), `capture.py` (fused scan+tee variant used by the `capture` verb).
-- Depends on: `platform/` (walk uses platform for stat quirks), `catalog.writer.CatalogWriter` (rows are submitted, never written directly).
-- Used by: `commands/scan.py`, `commands/capture.py`.
+**LLM provider layer:**
+- Purpose: the ONLY Tier-2 access path (NFR-11); abstracts over local runtimes
+- Location: `src/diskarchiver/llm/`
+- Contains: `protocol.py` (Provider protocol + `Capabilities`), `schema.py`
+  (single FR-C4 schema source), `validate.py`, `prompt.py`, `retry.py`,
+  `batch.py`, `estimate.py`, `adapters/` (`mock.py`, `openai_compat.py`,
+  `ollama_native.py`)
+- Depends on: nothing in the archive core (no CAS reads, no source reads —
+  callers assemble item data upstream)
+- Used by: `classify/tier2.py`, `commands/classify.py`, `commands/estimate.py`,
+  `commands/pilot.py`, `feedback/miner.py`, `vision/classify.py`
 
-**CAS (`src/diskarchiver/cas/*.py`):**
-- Purpose: content-addressed, write-verified, atomically-published object staging.
-- Contains: `store.py` (`stage_object`, `finalize_published_temp`, `cas_object_path`, `is_staged`, `IntegrityError`), `tee.py` (single-read tee-while-hashing used by fused capture), `cleanup.py` (orphan/partial temp sweep).
-- Depends on: `scan.hasher` (re-hash-on-verify), stdlib `os`/`uuid`.
-- Used by: `commands/capture.py`, `commands/ingest.py`.
-
-**Disposition (`src/diskarchiver/disposition/*.py`):**
-- Purpose: turn raw scanned files into keep/skip verdicts and structural groupings (junk, bundles, sensitive content, Time Machine backups, directory-decision cascades).
-- Contains: `rules.py` (`compose_object_dispositions` — keep-dominance composition), `decisions.py` (Gate-1 directory-decision ledger + `resolve_verdict` cascade), `junk.py`, `bundles.py` (`BundleConfig`), `sensitive.py` (wordlist-driven sensitive detection, uses `wordlists/bip39_english.py` and `wordlists/monero_english.py`), `timemachine.py` (APFS Time Machine snapshot detection), `manifest.py`, `treehash.py` (Merkle tree hashing for bundle/tree identity).
-- Depends on: `catalog` (reads/writes classifications, dir_decisions, tree_instances), `events.py`, `config.load_rule_pack`.
-- Used by: `commands/capture.py`, `commands/classify.py`, `commands/approve.py`, `commands/reject.py`.
-
-**Classify (`src/diskarchiver/classify/*.py`):**
-- Purpose: Tier-1 deterministic placement, Tier-2 LLM orchestration (ambiguous-tree disposition + placement), coverage/taxonomy-fit reporting, pilot evaluation, feedback provenance.
-- Contains: `placement_rules.py` (`place_objects_tier1`), `tier2.py` (LLM batch orchestration), `coverage.py` (`tier1_coverage`, `taxonomy_fit_report`), `pilot.py` (1k-object gate evaluation), `tree_verdict.py` (ambiguous-tree disposition propagation), `provenance.py`, `excerpt.py` (CAS excerpt assembly for LLM prompts).
-- Depends on: `catalog`, `llm` (Provider protocol), `disposition.rules`, `config.load_rule_pack` (categories/taxonomy).
-- Used by: `commands/classify.py`, `commands/pilot.py`.
-
-**LLM (`src/diskarchiver/llm/*.py`):**
-- Purpose: the sole Tier-2 access path (NFR-11) — provider selection, schema/validation, retry ladder, prompt versioning, throughput estimation.
-- Contains: `protocol.py` (`Provider` Protocol, `Capabilities`), `__init__.py` (`get_provider` factory with local-only host guard), `schema.py`, `validate.py`, `prompt.py`, `retry.py` (parse→repair→single→review ladder), `batch.py`, `estimate.py`, `adapters/mock.py`, `adapters/openai_compat.py`, `adapters/ollama_native.py`.
-- Depends on: nothing in the archive core — pure and side-effect-free with respect to source drives/CAS; item data is assembled upstream and passed in.
-- Used by: `classify/tier2.py`, `commands/classify.py`, `commands/estimate.py`, `commands/pilot.py`.
-
-**Vision (`src/diskarchiver/vision/*.py`):**
-- Purpose: optional, de-scopable slice — CAS-sourced thumbnails + coarse routing of EXIF-less images via a local vision-capable model.
-- Contains: `thumbnails.py`, `classify.py`.
-- Depends on: `cas` (reads staged objects), `llm` (vision-capable provider).
-- Used by: `commands/classify.py` (only when `--vision` and `[vision].enabled`).
-
-**Feedback (`src/diskarchiver/feedback/*.py`):**
-- Purpose: mine human corrections (rejected/modified classifications) into few-shot exemplars and candidate Tier-1 rule proposals.
-- Contains: `miner.py`.
-- Depends on: `catalog` (classifications history).
-- Used by: `commands/classify.py --feedback`, `commands/pilot.py --feedback`.
-
-**Dedup (`src/diskarchiver/dedup/*.py`):**
-- Purpose: cross-drive duplicate reporting off the `v_dupes`/`v_object_locations` views.
-- Contains: `reports.py`.
-- Used by: `commands/dupes.py`.
+**Platform layer:**
+- Purpose: the ONLY OS boundary (DD-11)
+- Location: `src/diskarchiver/platform/`
+- Contains: `base.py` (ABC `Platform` + value types `VolumeIdentity`,
+  `SmartResult`, `ReadOnlyResult`, `TimeMachineSnapshot`, `get_platform()`
+  factory), `macos.py` (complete), `linux.py`/`windows.py` (skeletal, present
+  for structural NFR-12 parity)
+- Depends on: OS binaries (`diskutil`, `smartctl`) on macOS
+- Used by: `commands/register.py`, `attach.py`, `scan.py`, `capture.py` via
+  `commands.resolve_platform()`
 
 ## Data Flow
 
-### Primary Ingest Path (`capture` verb, fused scan+tee)
+### Primary campaign path (per drive)
 
-1. CLI resolves `--config`, dispatches to `commands/capture.py:run` (`src/diskarchiver/commands/capture.py:76`).
-2. Resolves the drive's persisted `mount_point` binding, gates on SMART prefail (`src/diskarchiver/commands/capture.py:79-100`).
-3. Decides FUSED vs INDEX-ONLY mode from destination reachability + persisted `preflight-dest` verdict (`_resolve_mode`, `src/diskarchiver/commands/capture.py:54-73`).
-4. Loads junk/sensitive/bundle rule packs fail-closed (`config.load_rule_pack`).
-5. Runs `scan.capture.capture_drive`: one walk, one read per file — hashes, sniffs signals, and (if fused) tees bytes to a CAS temp in the same read (`src/diskarchiver/scan/capture.py`).
-6. Each finished file row is submitted to the single `CatalogWriter` (never a second write connection).
-7. Fused mode publishes each CAS temp via `cas.store.finalize_published_temp` — re-hash-from-destination, then atomic rename (`src/diskarchiver/cas/store.py:75-100`).
-8. After the walk: Time Machine detection wiring, then `disposition.rules.compose_object_dispositions` backfills `objects` + writes `proposed` keep/skip `classifications` rows (keep-dominance).
-9. Drive `status` advances `registered → scanned → classified`, each transition audited via `events.emit` (dual-write: `events` row + JSONL line) in the same commit.
+1. `register <path> <description>` — capture `VolumeIdentity`, persist a
+   `devices`/`drives` row (`src/diskarchiver/commands/register.py`)
+2. `attach <path> --confirm <slug>` — confirm identity, persist `mount_point`
+   binding, run the FR-D5 SMART gate (`src/diskarchiver/commands/attach.py`,
+   `src/diskarchiver/platform/base.py`)
+3. `capture <slug>` — fused single-read pipeline (`src/diskarchiver/scan/capture.py`
+   → `src/diskarchiver/commands/capture.py:194`): walk → hash (BLAKE3) → sniff
+   MIME/kind/EXIF → tee bytes into the CAS temp → `finalize_published_temp`
+   atomic publish (`src/diskarchiver/cas/store.py:215`) → `files` row committed
+   via the one `CatalogWriter`
+4. Post-walk in the same command: Time Machine detection
+   (`src/diskarchiver/selection/timemachine.py`) → keep-dominance selection
+   composition (`src/diskarchiver/selection/rules.py::compose_object_selections`)
+   → drive status `registered → scanned → classified`, each transition an
+   `events.emit` row (`src/diskarchiver/commands/capture.py:288-356`)
+5. `classify <slug> --tier1` — deterministic placement into the 9-bucket
+   taxonomy (`src/diskarchiver/classify/placement_rules.py::place_objects_tier1`)
+6. `classify <slug> --tier2` (optional) — local LLM selection-tree +
+   placement-remainder pass (`src/diskarchiver/classify/tier2.py::run_tier2`)
+   via the config-selected `Provider` (`src/diskarchiver/llm/__init__.py::get_provider`)
+7. `approve`/`reject <selector>` — Gate-1 human review of directory-level skip
+   decisions, cascading to the subtree (`src/diskarchiver/selection/decisions.py`,
+   `src/diskarchiver/commands/approve.py`/`reject.py`)
+8. `ingest --pending <slug>` (only when capture ran index-only, no destination
+   reachable) — drains the deferred CAS tee (`src/diskarchiver/commands/ingest.py`)
+9. `status` / `dupes` / `report` / `export` / `classify --coverage` — read-only
+   reporting over a `connect_readonly` connection, never touching the writer
 
-### Classification Path (`classify` verb)
+### Fallback path (no destination reachable at capture time, FR-I5/FR-I8)
 
-1. `--tier1`: `classify/placement_rules.place_objects_tier1` runs catalog-wide (per unique object) over keep-dispositioned objects, writing `placement`-stage `rule`-tier `classifications` rows.
-2. `--tier2`: `classify/tier2.py` assembles per-object item data (metadata + `classify/excerpt.py` CAS excerpt + optional `feedback`-mined exemplars), calls `llm.get_provider(config)` → `Provider.classify_batch`, validates/repairs output via `llm/retry.py`'s parse→repair→single→review ladder, and writes `llm`-tier `classifications` rows keyed by `input_digest` (resumable, idempotent).
-3. `--vision`: `vision/thumbnails.py` generates CAS-sourced thumbnails; `vision/classify.py` routes EXIF-less images through a vision-capable `Provider`.
-4. `--coverage`: read-only — `classify/coverage.py` queries `tier1_coverage` (≥80% bar) and `taxonomy_fit_report`.
-5. `--disposition`: backfills disposition verdicts for a drive already scanned (no source re-read) — same `disposition.rules.compose_object_dispositions` call `capture` makes inline.
-
-### Gate-1 Human Review Path (`approve` / `reject`)
-
-1. Operator inspects ambiguous directories (via `export`/`report`).
-2. `approve <selector>` / `reject <selector>` (`src/diskarchiver/commands/approve.py`, `reject.py`) call `disposition.decisions.record_decision`, which inserts into `dir_decisions` and cascades most-specific-path-wins (`resolve_verdict`, `src/diskarchiver/disposition/decisions.py:56-73`).
-3. Approved skips materialize into `classifications` as `approved` disposition rows — the exact surface the `v_unaccounted` view cites when checking retirement readiness (FR-V3).
-4. Two absolute overrides never accept an approved skip regardless of directory verdict: `objects.sensitive=1` and `tree_instances.kind='backup:time-machine'` members.
+1. `capture` degrades to INDEX-ONLY: hash + catalog + selection, no CAS tee;
+   drive stays at `classified`, never reaches `ingested`
+   (`src/diskarchiver/commands/capture.py::_resolve_mode`)
+2. `preflight-dest` is run once the destination becomes reachable — probes the
+   FATAL capability set and persists a pass/fail verdict
+   (`src/diskarchiver/commands/preflight_dest.py`)
+3. `ingest --pending <slug>` later stages the already-hashed keep set into the
+   CAS via the separate `stage_object` entrypoint
+   (`src/diskarchiver/cas/store.py:129`)
 
 **State Management:**
-- All durable state lives in the SQLite catalog (`catalog.sqlite` by default, configurable via `catalog_path`); there is no in-memory application state that survives a process exit except the transient `CatalogWriter` queue (drained/flushed on every command exit).
-- Drive lifecycle is a single `drives.status` state machine: `registered → scanned → classified → ingested → verified`, each transition event-audited.
-- Object/classification state is content-addressed (`objects.hash` PRIMARY KEY) and stage/tier scoped (`classifications` composite key `(hash, stage, tier, source)`) so cross-tier resolution (rule vs. llm vs. manual) is a lookup, not a rewrite.
+- All durable state lives in `catalog.sqlite` (WAL mode); there is no
+  in-memory session state carried between CLI invocations.
+- Drive lifecycle is a linear status machine on `drives.status`:
+  `registered → scanned → classified → ingested → verified`
+  (`src/diskarchiver/catalog/schema.sql`).
+- Every state transition is paired with an `events.emit()` call inside the same
+  transaction as the mutation (`src/diskarchiver/events.py`), so the `events`
+  table + `<catalog>.events.jsonl` sink are always in lockstep with committed
+  state (FR-R2 completeness — no audit-trail gap).
 
 ## Key Abstractions
 
-**Platform (ABC):**
-- Purpose: represents every OS-specific capability the tool ever needs (mount identity, read-only remount, SMART, sleep inhibition, destination probing, Time Machine).
-- Examples: `src/diskarchiver/platform/base.py` (interface + shared dataclasses), `macos.py`, `linux.py`, `windows.py` (concrete adapters).
-- Pattern: abstract base class + factory (`get_platform()`); every fact defaults conservative/fail-safe on probe failure (never silently reports "healthy").
+**Provider (LLM):**
+- Purpose: front every Tier-2 local-LLM runtime behind one contract, selected
+  purely by configuration
+- Examples: `src/diskarchiver/llm/protocol.py` (the `Protocol`),
+  `src/diskarchiver/llm/adapters/mock.py`,
+  `src/diskarchiver/llm/adapters/openai_compat.py`,
+  `src/diskarchiver/llm/adapters/ollama_native.py`
+- Pattern: `runtime_checkable` `typing.Protocol` + a factory function
+  (`get_provider`) that lazily imports the concrete adapter — never an
+  `if model == ...` branch scattered through call sites
 
-**Provider (typing.Protocol):**
-- Purpose: represents any local-only LLM runtime for Tier-2 classification.
-- Examples: `src/diskarchiver/llm/protocol.py` (protocol + `Capabilities`), `adapters/mock.py`, `adapters/openai_compat.py`, `adapters/ollama_native.py`.
-- Pattern: structural typing (`@runtime_checkable`) + config-driven factory (`get_provider`) — no `if model == ...` branching in call sites; a local-loopback guard is enforced in the factory before any adapter import.
+**Platform:**
+- Purpose: isolate every OS-specific call behind one ABC
+- Examples: `src/diskarchiver/platform/base.py` (`Platform` ABC),
+  `src/diskarchiver/platform/macos.py`
+- Pattern: abstract base class + `get_platform()` factory resolved at call time
+  (never at import time), so tests can monkeypatch the active platform
 
-**CatalogWriter (single-writer thread):**
-- Purpose: represents the one and only SQLite write connection at any moment, regardless of how many concurrent drive pipelines are producing rows.
-- Examples: `src/diskarchiver/catalog/writer.py`.
-- Pattern: producer/consumer over a bounded `queue.Queue`; batches flush at 500 rows or 5 s, whichever first; a dead writer thread is observed promptly by producers via a captured exception + `threading.Event` (never a silent hang).
+**CatalogWriter:**
+- Purpose: the single write-serialization point for the whole process
+- Examples: `src/diskarchiver/catalog/writer.py`
+- Pattern: bounded producer/consumer queue draining into one thread that
+  commits batches by row-count OR time, whichever comes first; producers call
+  `submit(sql, rows)` and never open their own write connection
 
-**Command `run()` shape:**
-- Purpose: every verb implementation follows the identical shape so new verbs are predictable to add and review.
-- Examples: any file in `src/diskarchiver/commands/`.
-- Pattern: `open_catalog(config_path) → validate/resolve state → do the work (through a writer if mutating) → events.emit + conn.commit → return list[str]`; wrapped in `try/finally: conn.close()`.
+**RulePack:**
+- Purpose: versioned, content-hashed, fail-closed-loaded TOML rule packs
+  (junk/bundles/sensitive/categories) that drive selection and placement
+- Examples: `src/diskarchiver/config.py::load_rule_pack`, `config/*.toml`
+- Pattern: shipped pack + optional user overlay, deep-merged; every load
+  produces a `RulePack(name, version, content_hash, sections)` so the catalog
+  can record exactly which rule revision produced a verdict
 
-**RulePack (frozen dataclass):**
-- Purpose: represents one versioned, content-hashed TOML rule pack (junk/bundles/sensitive/categories/taxonomy) with an optional user overlay.
-- Examples: `src/diskarchiver/config.py` (`RulePack`, `load_rule_pack`), `config/*.toml`.
-- Pattern: fail-closed loader (`RulePackError`) — never returns an empty `sections` dict on a missing/malformed pack; overlay merge reuses the same `_overlay()` deep-merge as the main config.
+**Command run() function:**
+- Purpose: uniform verb shape across all 16 CLI commands
+- Examples: every file in `src/diskarchiver/commands/`
+- Pattern: `run(config_path, *args, **kwargs) -> list[str]`; opens the catalog,
+  does its work, emits an audit event, commits, closes the connection in a
+  `finally` block, and raises `click.ClickException` for user-facing errors
 
 ## Entry Points
 
 **`diskarchiver` console script:**
-- Location: `src/diskarchiver/cli.py:main` (registered via `pyproject.toml` `[project.scripts] diskarchiver = "diskarchiver.cli:main"`).
-- Triggers: shell invocation `diskarchiver <verb> [args]` (or `uv run diskarchiver ...`, `python -m diskarchiver.cli`).
-- Responsibilities: parse global `--config`, dispatch to exactly one command's `run()`, echo returned lines, translate `click.ClickException` into a clean non-zero exit (never a raw traceback for a user error).
+- Location: `src/diskarchiver/cli.py::main` (registered in `pyproject.toml`
+  `[project.scripts]`)
+- Triggers: invoked directly from a shell after `uv`/`pip` install
+- Responsibilities: parse global `--config` option, dispatch to one of the 16
+  verb functions, echo each returned output line
 
-**Command `run()` functions:**
-- Location: `src/diskarchiver/commands/*.py`.
-- Triggers: called once per CLI invocation by the matching `cli.py` function.
-- Responsibilities: the actual unit of work for one verb — see Data Flow above.
+**`python -m diskarchiver` / `python src/diskarchiver/cli.py`:**
+- Location: `src/diskarchiver/cli.py:469-470` (`if __name__ == "__main__"`)
+- Triggers: direct script execution (development/debugging)
+- Responsibilities: identical to the console script
 
 ## Architectural Constraints
 
-- **Threading:** exactly one background thread per command invocation that mutates the catalog — the `CatalogWriter` thread (`catalog/writer.py`). The main/CLI thread never opens a second write connection while a writer is live; readers use `connect_readonly()` on independent connections. `scan/pipeline.py`/`scan/capture.py` are otherwise single-threaded per drive; multi-drive concurrency (if driven by an external orchestrator) is safe only because every producer funnels through the same single writer.
-- **Global state:** none at module scope beyond constants/dataclass defaults (`_DEFAULT_HEALTH_PROFILES`, `_DEFAULT_PIPELINE` in `config.py`) — these are deep-copied per `Config()` instantiation, never mutated in place. No process-wide singleton connection or cache exists; every command opens its own connection via `open_catalog`.
-- **Circular imports:** avoided structurally — `commands/*.py` lazy-imports its own implementation inside each `cli.py` function body, and `llm/__init__.py`'s `get_provider` lazy-imports concrete adapters only when selected. This keeps `cli.py` import-cheap and keeps `llm`/`vision` optional-dependency-free until actually used.
-- **No source-drive writes anywhere** (NFR-1/DD-5, enforced by `tests/unit/test_no_source_write.py` as a static audit): every write helper (`events._append_jsonl`, `platform.base._write_probe`, CAS copy/publish) uses a method-style `Path.open(...)`/explicit destination path, never a source path.
-- **Single-writer discipline is manually preserved, not enforced by the type system:** command authors must remember to `writer.close()` before the surrounding `try/finally` touches `conn` directly again (see the nested `try/finally` in `commands/scan.py:154-173`); this is a convention documented in module docstrings, not a runtime guard.
+- **Threading:** Single-writer-thread model. Each `CatalogWriter` instance owns
+  exactly one background thread (`daemon=True`, named `catalog-writer`)
+  draining a bounded `queue.Queue`. Concurrent drive pipelines during a
+  multi-drive campaign are read/hash-parallel (I/O-bound; `ThreadPoolExecutor`
+  per SPEC §7.2) but all funnel writes through the same single writer thread —
+  there is never more than one `CatalogWriter` alive against a given
+  connection at a time within a command's lifecycle, though a command may
+  create and `close()` several in sequence (e.g. `capture.py` creates separate
+  writers for the main pipeline, Time Machine detection, and selection
+  composition, run one after another, never concurrently).
+- **Global state:** None observed as module-level mutable singletons; rule
+  pack directory resolution (`config._DEFAULT_RULE_PACK_DIR`) is a module-level
+  constant computed once from `__file__`, but it is read-only.
+- **Circular imports:** None observed; `commands/*.py` import feature packages,
+  which import `catalog`/`events`, which have no back-reference. `cli.py`
+  imports `commands.*` lazily inside each command function body specifically to
+  avoid import-time cost and keep verb modules independent of one another.
+- **CAS/filesystem constraint (DD-3):** `staging/`, `INGEST/`, and `archive/`
+  MUST share one filesystem so `os.replace` (atomic rename) is always available
+  for publish; the code does not fall back to copy+delete across filesystems.
+- **Source-drive write prohibition (NFR-1/DD-5):** every source-touching
+  function opens source paths `"rb"` only; grep for `open(` in `scan/`, `cas/`
+  confirms no `"wb"`/`"r+b"` on a source path anywhere in the core pipeline
+  (`src/diskarchiver/cas/store.py:93`, `src/diskarchiver/scan/pipeline.py:73`).
 
 ## Anti-Patterns
 
-### Bypassing `open_catalog`/`resolve_platform` shared helpers
+### Bypassing the CatalogWriter
 
-**What happens:** a hypothetical new command module could call `catalog.db.connect()` and instantiate a `Platform` adapter directly instead of using `commands.open_catalog` / `commands.resolve_platform`.
-**Why it's wrong:** `open_catalog` also runs `migrations.apply(conn)` and ensures the catalog's parent directory exists; skipping it risks opening a stale-schema connection. `resolve_platform` resolves the adapter lazily at call time specifically so tests can monkeypatch `diskarchiver.platform.get_platform`; a direct import defeats that seam.
-**Do this instead:** always route through `commands/__init__.py`'s `open_catalog(config_path)` and `resolve_platform()`, as every existing command does (`src/diskarchiver/commands/scan.py:48`, `:73`).
+**What happens:** Opening a second `sqlite3.connect(path, ...)` write
+connection instead of going through an existing `CatalogWriter.submit()`.
+**Why it's wrong:** SQLite permits exactly one writer even in WAL mode; a
+second write connection reintroduces `SQLITE_BUSY` races and defeats the
+batched-commit checkpoint-as-resume guarantee the whole scan/capture/classify
+pipeline depends on.
+**Do this instead:** Obtain or create a `CatalogWriter` for the open connection
+and call `.submit(sql, rows)`; only `commands/*.py` should ever call
+`catalog.db.connect()` directly (readers use `connect_readonly` instead).
 
-### Opening a second write connection
+### Inventing a category/reason string outside the closed vocabulary
 
-**What happens:** creating a second `sqlite3.connect(path)` in read/write mode while a `CatalogWriter` is live.
-**Why it's wrong:** SQLite permits exactly one writer globally even in WAL mode; a second write connection reintroduces contention/`SQLITE_BUSY` races the single-writer design exists to eliminate (SPEC §11.1 "Pattern 1").
-**Do this instead:** every producer submits `(sql, rows)` batches to the existing `CatalogWriter.submit()`; only ever hand the writer the one connection returned by `open_catalog` (see `catalog/writer.py` module docstring).
-
-### Silent empty rule pack on load failure
-
-**What happens:** treating a missing/malformed `config/<name>.toml` rule pack as "no rules" (empty `sections`) and continuing.
-**Why it's wrong:** junk/bundle/sensitive rule packs are load-bearing correctness inputs — a silently empty junk pack would stage garbage as if reviewed, and a silently empty bundle pack would defeat atomicity guarantees (FR-S6/FR-S7).
-**Do this instead:** `config.load_rule_pack` always raises `RulePackError` on any load failure (fail-closed, T-02-01); callers propagate it rather than catching-and-defaulting (`src/diskarchiver/config.py:104-113`).
+**What happens:** Writing a `classifications.category` value not present in
+`selection.rules.SKIP_REASONS` or outside `classify.placement_rules.NINE_BUCKETS`.
+**Why it's wrong:** `selection/rules.py::skip()` and the Tier-1 placement path
+are designed so an invented category can never reach the catalog
+(T-02-04-05 / T-3-06); bypassing the helper functions and constructing the
+string inline defeats that guarantee and can silently corrupt downstream
+coverage/taxonomy-fit reporting.
+**Do this instead:** Always go through `selection.rules.skip(reason)` or the
+placement module's category-resolution helpers, which raise `ValueError` for
+anything outside the frozen set.
 
 ## Error Handling
 
-**Strategy:** two-tier — a `click.ClickException` boundary at the command layer translates every anticipated user/environment error (missing binding, SMART prefail, destination unreachable, write failure) into a clean non-zero exit with an actionable message; anything unanticipated propagates as a real traceback (deliberately, so bugs are never masked as clean user errors).
+**Strategy:** User-facing errors are raised as `click.ClickException` from the
+`commands/*.py::run()` functions (never a raw traceback for a known failure
+mode — e.g. unknown slug, missing destination, SMART prefail without
+`--accept-risk`). Internal/IO failures during a write-path operation (e.g. a
+mid-capture destination write failure) are caught, the in-progress `scans` row
+is marked `interrupted` with an audit event, the transaction is committed, and
+then a `ClickException` is raised so the generation stays resumable.
 
 **Patterns:**
-- Command modules validate preconditions early and `raise click.ClickException(...)` with a message referencing the exact remediation command (e.g. "run 'attach <path> --confirm {slug}' first").
-- Mid-pipeline destination failures (`SQLITE_FULL`/`SQLITE_IOERR` while writing) are caught around the pipeline call, the generation is marked `interrupted` (not left stranded `running`), an audit event is emitted, and a `click.ClickException` is raised — never a raw sqlite3 traceback (`src/diskarchiver/commands/scan.py:174-213`).
-- Per-file errors (unreadable file, stat failure) are recorded as durable `files.error` rows and counted, never raised — an isolated file fault does not abort a multi-hour scan (FR-S4).
-- The `CatalogWriter` captures any exception from its thread (`self._error`) and re-raises it to the next `submit()`/`close()` caller instead of hanging — producers never block forever on a dead writer (NFR-2 liveness).
+- Per-file errors during scan/capture are captured onto the `files.error`
+  column (never abort the whole walk) — see
+  `src/diskarchiver/scan/pipeline.py:198` (`except OSError as exc`).
+- `RulePackError` (`src/diskarchiver/config.py`) is fail-closed: a missing or
+  malformed rule pack raises rather than silently degrading to an empty rule
+  set, because junk/bundle rules are correctness-critical.
+- `CatalogTooNewError` (`src/diskarchiver/catalog/migrations.py`) refuses to
+  open a catalog whose schema version exceeds what the running tool
+  understands — never a silent downgrade.
+- `IntegrityError` (`src/diskarchiver/cas/store.py`) is raised on any CAS
+  re-hash mismatch; the partial temp file is unlinked before raising so a
+  crash never leaves a corrupt object at the final published path.
+- `LLMConfigError` (`src/diskarchiver/llm/__init__.py`) fails closed for any
+  unknown provider name or non-loopback host, before any adapter is imported.
 
 ## Cross-Cutting Concerns
 
-**Logging:** structured audit trail only (no general-purpose app logger) — `events.emit()` dual-writes an `events` SQLite row and a JSONL line (`<catalog-stem>.events.jsonl`) inside the same transaction as the mutation it explains (FR-R2). User-facing progress/status output goes through `click.echo`/`click.progressbar`, not a logging framework.
+**Logging:** No `logging` module usage observed in the core package; all
+user-facing output goes through `click.echo` of the `run()` function's
+returned `list[str]`. Durable audit history goes through `events.emit()`
+(dual-write to the `events` SQL table and a `.events.jsonl` file beside the
+catalog), which serves as the audit/observability trail rather than a
+conventional log stream.
 
-**Validation:** SQL is always parameterized (`?` placeholders), never string-interpolated (ASVS V5, enforced convention referenced throughout module docstrings, e.g. `disposition/decisions.py:18-19`). LLM output is validated against the single FR-C4 schema (`llm/schema.py`/`llm/validate.py`) with a parse→repair→single→review retry ladder (`llm/retry.py`) rather than trusting raw model output.
+**Validation:** All SQL is parameterized (`?` placeholders) — no string
+interpolation of paths/hashes/EXIF data anywhere in scan/catalog code (ASVS V5,
+enforced by convention and referenced in module docstrings, e.g.
+`src/diskarchiver/scan/pipeline.py:41-48`). LLM output validation is a
+dedicated zero-dependency closed-enum validator
+(`src/diskarchiver/llm/validate.py`) feeding a parse→repair→single→review retry
+ladder (`src/diskarchiver/llm/retry.py`).
 
-**Authentication:** not applicable — single-user local CLI tool, no network-facing auth surface. The one "trust boundary" enforced in code is the LLM local-only guard (`llm/__init__.py:_assert_local`), which rejects any provider host outside `{localhost, 127.0.0.1, ::1}`.
+**Authentication:** Not applicable — single-user local CLI tool with no network
+service surface other than the local-only outbound LLM HTTP client, which is
+itself host-restricted to loopback addresses (`src/diskarchiver/llm/__init__.py::_assert_local`).
 
 ---
 
-*Architecture analysis: 2026-07-09*
+*Architecture analysis: 2026-07-10*

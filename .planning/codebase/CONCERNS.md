@@ -1,363 +1,161 @@
 # Codebase Concerns
 
-**Analysis Date:** 2026-07-09
+**Analysis Date:** 2026-07-10
 
 ## Tech Debt
 
-**Vision-classification image transport gap (WR-04, FR-C6/optional, still open):**
-- Issue: `vision/classify.py::classify_images` reads thumbnail sidecar bytes, sets
-  `item["thumbnail"] = thumbnail`, and includes those bytes in the `input_digest`
-  hash — but neither real adapter's `_build_payload` ever reads `item["thumbnail"]`.
-- Files: `src/diskarchiver/vision/classify.py:192-199`,
-  `src/diskarchiver/llm/adapters/openai_compat.py:115-134`,
-  `src/diskarchiver/llm/adapters/ollama_native.py:109` (`_build_payload` methods —
-  neither references `item["thumbnail"]` or `item.get("thumbnail")`)
-- Impact: if `[vision].enabled = true` is turned on and a vision-capable model is
-  installed, every "vision-assisted" verdict is silently a **text-only, metadata-only**
-  guess — the model never actually sees the image. The verdict is tagged as vision-derived
-  provenance while carrying no visual evidence. `[vision].enabled` defaults `false` so this
-  is currently dormant, but it is a real, documented (03-VERIFICATION.md WR-04), unfixed
-  defect that must be closed before FR-C6 is trusted.
-- Fix approach: add multipart/base64 image content to the adapter request payload
-  (OpenAI-compatible `image_url` content block or Ollama's `images` field) sourced from
-  `item["thumbnail"]`, gated by `Capabilities.vision`; add a live-adapter unit test that
-  asserts the built payload contains the thumbnail bytes.
+**Tier-1 placement kind-vocabulary mismatch (0% coverage, top M2 blocker):**
+- Issue: `placement_rules.py::_kind_destination` (`src/diskarchiver/classify/placement_rules.py:94-137`) resolves each object's `files.kind` via a plain `tier1_map.get(kind)` against `config/categories.toml`'s `[tier1_category_map]` (`config/categories.toml:57`). The two vocabularies never intersect: the scanner records coarse MIME families (`image`, `document`, `text`, `audio`, `video`, `archive`, `NULL`) while the map's keys are fine-grained composite kinds (`image_raster+exif_camera`, `image_raw`, `video+camera_metadata`, `audio+music_tags`, `docs_*`, `archives|disk_images`). Every object resolves to `None` and falls through to the Tier-2 remainder.
+- Files: `src/diskarchiver/classify/placement_rules.py:94-137`, `config/categories.toml:57`, `src/diskarchiver/scan/` (the coarse `files.kind` producer).
+- Impact: verified live on the real ADATA corpus (65,380 objects) — Tier-1 placement coverage reads 0.0% against an ≥80% M2 gate bar; the NFR-7 wall-clock projection is computed over the *entire* corpus as Tier-2 remainder (~661h vs a 336h ceiling, ~2x over). Compounding: `exif` is populated on only 1,418/89,426 file rows, so even a vocabulary fix leaves the EXIF-gated `memories/photos|videos` and `library/music` rules unable to fire for ~61k images without a metadata-extraction pass first.
+- Fix approach: reconcile the vocabulary — either make the scan/selection stage emit the fine-grained kinds the rule pack expects (preferred, matches rule-pack design intent), or add coarse bare-kind entries (`image`, `document`, `audio`, `video`, `archive`, `text`) to `tier1_category_map` as a cheaper fallback, plus add an EXIF-extraction pass. Captured in `.planning/todos/pending/2026-07-10-fix-tier-1-placement-kind-vocabulary-mismatch-0pct-coverage.md`.
 
-**Pilot labelled-id parsing has no error handling (WR-06):**
-- Issue: `classify/pilot.py::_decode_id` calls `bytes.fromhex(hex_part)` on the `id` field
-  of a user-supplied labelled-slice JSON record with no try/except; a malformed hex string
-  raises an uncaught `ValueError` that propagates out of the `pilot --labelled` CLI command
-  as a raw traceback instead of a `click.ClickException`.
-- Files: `src/diskarchiver/classify/pilot.py:93-96`, `src/diskarchiver/commands/pilot.py`
-  (`_load_labelled` validates `id`/`stage` presence but not hex well-formedness)
-- Impact: low materiality (only affects the optional hand-labelled pilot path, which the
-  label-free M2 gate reframing — todo `2026-07-09-run-m2-pilot-as-label-free-gate` — is
-  actively moving away from as a required step) but produces a confusing user-facing crash
-  instead of an actionable error message.
-- Fix approach: wrap the `bytes.fromhex` call in `_load_labelled` or `_decode_id`, re-raise
-  as `click.ClickException(f"invalid hex id {item_id!r} in labelled record")`.
+**Classification (L6/L7) executed against a pre-pipeline catalog, marked "Done, provisional":**
+- Issue: per `.planning/STATE.md`, Tier-1/Tier-2 classification was built and run against the raw scan catalog before the L2 (unit lock-in), L3 (selection), L4 (dedup), and L5 (ingest/CAS) layers existed. There is no unit-lock corpus, no selection-stage corpus, no dedup pass, and no CAS-backed excerpts feeding classification yet.
+- Files: `.planning/ROADMAP.md` (L6/L7 status), `.planning/STATE.md`, `src/diskarchiver/classify/`, `src/diskarchiver/selection/`.
+- Impact: all current Tier-1/Tier-2 coverage numbers, the dry-run 300/300 placement result, and the kind-vocabulary blocker above are measured against a superseded corpus shape; classification must be re-run once L2-L5 land, and any tuning done now (thresholds, rule packs) may not transfer.
+- Fix approach: treat current classify results as provisional; re-run `classify --tier1`/`--tier2` against the L5 keep-set once the unit/selection/dedup/CAS layers are complete, then re-gate M2.
 
-**Tier-1 rule coverage is empirically near-zero on recovered/context-less corpora:**
-- Issue: FR-C2 targets ≥80% Tier-1 (deterministic rule) coverage, but the live dry-run
-  against the real ADATA corpus (65,380 objects, mostly PhotoRec-recovered files with no
-  original path/filename context) measured **Tier-1 coverage = 0.0% (0/64,903)** — every
-  placement had to fall through to Tier-2 LLM classification.
-- Files: `src/diskarchiver/classify/placement_rules.py` (path/filename-token rules — have
-  no signal when paths are `Recovered/recup_dir.34/f931951718_pid_0.ts`),
-  `src/diskarchiver/classify/coverage.py` (`tier1_coverage`)
-- Impact: for drives dominated by data-recovery-tool output (a realistic scenario for the
-  "failing/marginal media" this tool targets — see memory `adata-example-corpus-state`),
-  the FR-C2 coverage bar is structurally unreachable no matter how good the rule packs
-  get, since there is no path/filename signal to rule against. This shifts the entire
-  classification burden — and wall-clock budget (NFR-7) — onto Tier-2, which is far slower
-  and was exactly the scenario the M2 label-free-gate reframing (todo
-  `2026-07-09-run-m2-pilot-as-label-free-gate`) was written to accommodate.
-- Fix approach: no code fix needed per se — this is a corpus-shape reality, not a rule bug.
-  Track FR-C2 as measured-not-guaranteed per corpus, and lean on the already-planned
-  label-free signals (NFR-7 throughput, D3-12 taxonomy fit / review-queue size,
-  `rule_agreement.py`) rather than a fixed 80% Tier-1 target for recovery-heavy drives.
+**Vision (FR-C6) image-transport gap — thumbnail bytes never reach the model:**
+- Issue: `vision/classify.py:184-199` reads the destination thumbnail sidecar and sets `item["thumbnail"] = thumbnail`, but neither adapter's payload builder reads that key. `llm/adapters/openai_compat.py::_build_payload` (`src/diskarchiver/llm/adapters/openai_compat.py:115-135`) and `llm/adapters/ollama_native.py::_build_payload` (`src/diskarchiver/llm/adapters/ollama_native.py:109-124`) both construct `messages` from `rendered.system`/`rendered.data` text only — no image content block, no base64 embedding, no `images:` field.
+- Files: `src/diskarchiver/vision/classify.py:184-199`, `src/diskarchiver/llm/adapters/openai_compat.py:115-135`, `src/diskarchiver/llm/adapters/ollama_native.py:109-124`.
+- Impact: if `[vision].enabled` is turned on (it defaults `False` per `vision/thumbnails.py:51-58`, so the slice is inert today), every vision "verdict" would actually be a text-only completion with no image ever transmitted — a silent correctness gap, not a crash. Currently masked because the slice is off by default and no live vision model has been installed (`.planning/phases/03-classification-m2/deferred-items.md`, "03-08 Task 2").
+- Fix approach: before enabling `[vision].enabled`, extend both adapters' `_build_payload` to embed the thumbnail bytes as an image content part (OpenAI-compatible `image_url`/base64 data URL for `openai_compat`; Ollama's `images: [base64...]` field for `ollama_native`), gated on `caps.vision`.
 
-**Platform adapters for Linux/Windows are fully stubbed:**
-- Issue: every `Platform` method (`volume_identity`, `mount_source_readonly`,
-  `query_smart`, `read_birthtime`) raises `NotImplementedError` on both non-macOS adapters.
-- Files: `src/diskarchiver/platform/linux.py` (4 methods), `src/diskarchiver/platform/windows.py`
-  (4 methods)
-- Impact: none today — this is intentional per DD-11/NFR-12 ("structurally present,
-  macOS primary in v1") — but any code path that instantiates these adapters on a
-  non-macOS host will crash immediately, and there is no CI coverage exercising the
-  Linux/Windows branch beyond import/instantiation.
-- Fix approach: no action required for v1 scope; when M6/NFR-12 parity work starts,
-  implement against `platform/macos.py` as the reference implementation and reuse
-  `tests/unit/test_platform.py`'s structure for parity tests.
+**openai_compat `max_context` requires manual config, fails cryptically when absent:**
+- Issue: `self._max_context = int(cfg.get("max_context", 0) or 0)` (`src/diskarchiver/llm/adapters/openai_compat.py:110`) reads `max_context` from config only — it is never probed/detected from the endpoint. When `[llm]` omits it, the Tier-2 batch packer aborts the whole run with `ValueError: cannot pack Tier-2 batches against an un-probed context window (max_context <= 0); probe the provider first` (`src/diskarchiver/llm/batch.py:85`), which does not name the fix.
+- Files: `src/diskarchiver/llm/adapters/openai_compat.py:110,147`, `src/diskarchiver/llm/batch.py:85`.
+- Impact: a user standing up MLX per the documented setup has no `max_context` in `diskarchiver.toml` and hits this on the very first `classify --tier2` run; discovered live during quick `260709-c73`/`260709-ek1`, worked around by manually adding `max_context = 32768`.
+- Fix approach: probe the endpoint for model context length where available (e.g. `/v1/models` metadata) in `probe()`; when it still can't be determined, make the packer's error name the exact remedy ("set `[llm] max_context` in diskarchiver.toml to the model's context window"). Captured in `.planning/todos/pending/2026-07-09-openai-compat-adapter-should-auto-detect-max-context.md`.
 
-**`disposition/rules.py` was O(files²) per directory until a recent fix — regression risk:**
-- Issue: `compose_object_dispositions` used to rebuild the full sibling filename list and
-  recompute `classify_directory` once per member file inside large flat directories,
-  causing tens of billions of operations on real 19k-file recovery directories (44 min,
-  no completion, killed). Fixed by per-directory memoization (`39bf1a2`).
-- Files: `src/diskarchiver/disposition/rules.py` (`compose_object_dispositions`,
-  `sighting_verdict`, `classify_directory`)
-- Impact: the fix is in place and covered by `tests/integration/test_scale_bench.py`-style
-  benchmarks per the quick-task summary, but this is exactly the kind of hotspot that
-  regresses silently if a future change reintroduces a per-file recomputation inside the
-  per-directory loop — the corpus scale envelope (≤50M files, NFR-2) makes any
-  reintroduced O(n²) directory-local cost catastrophic again.
-- Fix approach: none needed now; when touching `rules.py`, re-run the ADATA-scale bench
-  (or `tests/integration/test_scale_bench.py`) before merging, not just unit tests.
+**Coverage reporting is Tier-1-only; Tier-2 LLM placements are invisible to it:**
+- Issue: `classify --coverage` / `taxonomy_fit_report` query `tier='rule'` placements exclusively (`coverage._PLACEMENT_VOLUME_SQL`, `coverage._PLACED_KEEP_SQL` in `src/diskarchiver/classify/coverage.py`). After the bounded Tier-2 dry-run placed 300 objects via the LLM, `--coverage` still reported `0.0% (0/64903)` because those rows are `tier='llm'`, not `tier='rule'`.
+- Files: `src/diskarchiver/classify/coverage.py`, `src/diskarchiver/commands/classify.py`.
+- Impact: the label-free M2 gate's operational quality metrics (auto-placement rate, per-bucket Tier-2 volume, review-queue size) cannot currently be read from `--coverage` at all — only the narrower FR-C2 Tier-1-only number is visible.
+- Fix approach: add a `--tier2`/`--all-tiers` report variant over `tier='llm'` rows (auto-placement rate at `placement_min_confidence`, per-bucket Tier-2 volume, review-queue size), keeping the existing Tier-1 number as a distinct, correct measurement. Captured in `.planning/todos/pending/2026-07-09-coverage-report-is-tier1-only-add-tier2-placement-metrics.md`.
+
+**Keep/discard principle not encoded as rules — Bitcoin/blockchain data has no skip bucket:**
+- Issue: the intended governing heuristic ("re-obtainable ⇒ skip-eligible; user-generated/irreplaceable ⇒ keep") is not written into SPEC, the `SKIP_REASONS` vocabulary (`src/diskarchiver/llm/schema.py`), or `selection/rules.py`. Large re-downloadable payloads like `.bitcoin` block data have no clean `skip_reason` (not `application`/`installer`/`cache`/`junk`/`os`) and are only handled via manual `scan --exclude` today.
+- Files: `src/diskarchiver/selection/rules.py`, `src/diskarchiver/selection/wordlists/`, `src/diskarchiver/llm/schema.py` (`SKIP_REASONS`), `src/diskarchiver/llm/prompt.py`, `config/junk.toml`.
+- Impact: ambiguous large regenerable trees fall through to the Tier-2 LLM remainder or require manual intervention rather than a confident rule skip, inflating both the review load and the Tier-2 wall-clock budget.
+- Fix approach: add a `regenerable`/`redownloadable` `SKIP_REASONS` value, encode obvious re-downloadable classes (blockchain dirs, package caches, OS trees) as rule-pack rules, and state the principle in the Tier-2 disposition prompt. Captured in `.planning/todos/pending/2026-07-09-encode-keep-discard-principle-re-downloadable-skip-user-gene.md`.
+
+**Health-halted scans are not resumable — forces a full re-hash:**
+- Issue: `commands/scan.py`'s resume query only continues generations with status `IN ('running','interrupted')`; a `halted-health` generation (drive-health monitor tripped, e.g. a >300s single-read hang on a bad sector) is excluded, so re-running `scan <slug>` opens a brand-new generation and re-hashes the entire drive from scratch.
+- Files: `src/diskarchiver/commands/scan.py`, `src/diskarchiver/scan/pipeline.py`.
+- Impact: hit live on the ADATA drive — a scan halted after successfully hashing 80,362 files/523GB on a single junk 11.8GB over-carve file; resuming naively would cost a full ~2.5h re-hash of already-completed work. This is exactly backwards for the failing/marginal media the tool exists to evacuate.
+- Fix approach: include `'halted-health'` in the resume-eligible status set, reuse the existing `skip_paths` predicate (hash OR error OR excluded_reason) to skip already-finished paths, and require the user to `--exclude` the offending path (or `--accept-risk`) to get past the specific bad sector on resume — recording the halt/resume in the events audit trail so the completeness proof stays honest. Captured in `.planning/todos/pending/2026-07-08-health-halted-scan-should-be-resumable-not-full-re-hash.md`.
+
+**No pre-scan survey — large irrelevant trees are discovered mid-hash:**
+- Issue: exclusions must be known up front (`scan --exclude PATTERN`); there is no cheap metadata-only "what's big here" pass before committing to a full byte-level hash of a drive.
+- Files: `src/diskarchiver/commands/scan.py`, `src/diskarchiver/scan/walk.py`, `src/diskarchiver/scan/exclude.py`.
+- Impact: hit live on the ADATA drive — a full `.bitcoin` node (~9k block files) and two ~145GB `.dmg` disk images dominated the drive; the first scan spent time hashing `.bitcoin` before the user knew to exclude it.
+- Fix approach: add a `scan --survey`/`--dry-run` metadata-only walk (stat only, no BLAKE3) that ranks largest directory subtrees and files and optionally emits ready-to-paste `--exclude` patterns. Captured in `.planning/todos/pending/2026-07-08-pre-scan-survey-to-flag-large-dirs-and-files-for-exclusion.md`.
 
 ## Known Bugs
 
-**Health-halted scans are not resumable — force a full re-hash on retry:**
-- Symptoms: after a drive-health monitor trip (e.g. a >300s single-read hang on a bad
-  sector), the scan's generation is marked `halted-health`. Re-running `scan <slug>`
-  opens a brand-new generation rather than continuing the halted one, because the resume
-  query only matches `status IN ('running', 'interrupted')`.
-- Files: `src/diskarchiver/commands/scan.py` (resume-eligible status query),
-  `src/diskarchiver/scan/pipeline.py`
-- Trigger: any health-monitor halt mid-scan on a marginal/failing drive, then a plain
-  `scan <slug>` re-run.
-- Workaround: none currently — a full re-hash of everything already captured is the only
-  path forward today. Hit live on the ADATA drive: halted after 80,362 files / 523 GB
-  hashed on an 11.8 GB junk over-carve file; a naive retry would re-hash the full 523 GB
-  (~2.5h) instead of resuming the small remaining tail. Tracked as pending todo
-  `2026-07-08-health-halted-scan-should-be-resumable-not-full-re-hash.md`.
+**No currently-open functional bugs identified in unit/integration tests.** `ruff check .` passes clean (all rules) and `pytest -m "not slow"` is 517 passed / 4 skipped / 1 failed (the NFR-4 perf regression below) as of this analysis.
 
 ## Security Considerations
 
-**Local-only LLM guard — recently hardened, worth re-auditing on any adapter change:**
-- Risk: the Tier-2 provider factory must reject any non-loopback endpoint (DD-12/V9 — no
-  cloud LLM, ever). A prior version of `_LOCAL_HOSTS` in the factory guard included
-  `0.0.0.0` (the wildcard/unspecified address, not actually loopback), which was
-  inconsistent with both real adapters' independently-stricter checks and was fixed in
-  commit `9fe9069` (WR-01, verified in `03-VERIFICATION.md`).
-- Files: `src/diskarchiver/llm/__init__.py` (`_LOCAL_HOSTS = frozenset({"localhost",
-  "127.0.0.1", "::1"})`, `_assert_local`), `src/diskarchiver/llm/adapters/openai_compat.py`
-  (`_require_local`), `src/diskarchiver/llm/adapters/ollama_native.py`
-- Current mitigation: three independent enforcement points (factory + both adapter
-  constructors) now agree on the same strict loopback set; a regression test
-  (`test_get_provider_rejects_wildcard_0_0_0_0`) locks this in.
-- Recommendations: any future adapter (a third provider type) must be added with the same
-  `_require_local`-style constructor guard, not just factory-level — the factory guard
-  alone is not sufficient defense-in-depth if an adapter is ever constructed directly by
-  test/debug code.
+**Local-only LLM boundary is a runtime config invariant, not a network-level guarantee:**
+- Risk: the "no cloud, ever" guarantee (DD-12, NFR-11) for LLM classification depends entirely on `[llm].base_url`/`[vision]` config pointing at `localhost`; nothing in `llm/adapters/openai_compat.py` or `ollama_native.py` enforces the endpoint is actually loopback (e.g. no `is_loopback_address` check on the configured URL before dispatching requests).
+- Files: `src/diskarchiver/llm/adapters/openai_compat.py`, `src/diskarchiver/llm/adapters/ollama_native.py`, `src/diskarchiver/config.py`.
+- Current mitigation: documentation and deferred-items notes repeatedly state endpoints must be confirmed reachable "ONLY on localhost" as a manual human verification step (`.planning/phases/03-classification-m2/deferred-items.md`).
+- Recommendation: add a defensive runtime check that rejects/warns on a non-loopback `base_url` before any classify/vision run, so the no-cloud invariant is enforced in code, not only by user discipline.
 
-**Sensitive-material detector (`disposition/sensitive.py`) never surfaces raw secret bytes:**
-- Risk: cryptocurrency wallets, seed phrases, private keys, and credential material must
-  never be silently skipped (G1) NOR leaked into logs/DB in their raw form.
-- Files: `src/diskarchiver/disposition/sensitive.py` (373 lines: filename/path/magic/
-  content-sniff layers — regex, extension-vault JSON, entropy, BIP-39, Monero wordlists)
-- Current mitigation: `SensitiveHit` carries only `rule_id`/`layer`/coarse `confidence`,
-  never the matched bytes; the module logger emits only `rule_id`+`path` at debug level;
-  every layer degrades to `None` on error rather than raising (a broad `except Exception`
-  at `sensitive.py:339` is explicitly commented as intentional defence-in-depth, "a layer
-  bug must never abort the pass," D2-06); size-ceiling and type gates bound how much of a
-  file is ever read.
-- Recommendations: this is a well-reasoned design already; the main residual risk is
-  correctness of the wordlist-based BIP-39/Monero detectors against edge cases (partial
-  phrases, non-English wordlists) — track any false negatives found in real drive scans
-  as G1-critical bugs, not ordinary bugs, given a false negative here means permanent fund
-  loss.
-
-**Broad exception handlers exist at 10 call sites — mostly intentional, worth periodic review:**
-- Risk: overly broad `except Exception`/`except BaseException`/bare `except:` can mask
-  real bugs as no-ops, especially in a tool whose core promise is a machine-checkable
-  completeness proof (G1) — a silently-swallowed exception in the wrong place could create
-  an unaccounted-for gap.
-- Files: `src/diskarchiver/snapshot.py:141` (`except BaseException`),
-  `src/diskarchiver/disposition/sensitive.py:339` (explicitly commented, D2-06),
-  `src/diskarchiver/catalog/writer.py:133` (re-raised via `close()`/`submit()`, not
-  swallowed), `src/diskarchiver/scan/signals.py:184,193,215`,
-  `src/diskarchiver/commands/ingest.py:228,291`, `src/diskarchiver/commands/capture.py:214`,
-  `src/diskarchiver/commands/scan.py:174`
-- Current mitigation: the ones inspected are annotated with a rationale in-line (e.g.
-  "destination catalog-write failure → fail-resumable", "never revert the committed
-  advance (D2-21)") suggesting deliberate fail-safe design rather than debt.
-- Recommendations: no immediate action; when adding a new broad `except`, follow the
-  existing convention of an inline comment naming which design decision (D-code) it
-  implements, so a future auditor can distinguish intentional fail-safes from silently
-  swallowed bugs.
+**`[ASSUMED-*]` model tags are placeholders, never presented as verified:**
+- Risk: `_ASSUMED_MODEL` (`src/diskarchiver/llm/adapters/openai_compat.py:46`, `ollama_native.py:42`) and `_ASSUMED_VISION_MODEL` (`src/diskarchiver/vision/classify.py:50`) are bracketed placeholder model tags used until a human manually verifies package/model legitimacy and sets the real tag in config. This is a deliberate, documented design choice (package-legitimacy checkpoint), not a bug — but any code path that reaches production with an unset `[llm].model`/`[vision].model` will silently address a nonexistent model tag rather than failing loudly.
+- Files: `src/diskarchiver/llm/adapters/openai_compat.py:45-46`, `src/diskarchiver/llm/adapters/ollama_native.py:41-42`, `src/diskarchiver/vision/classify.py:47-50`.
+- Current mitigation: `.planning/phases/03-classification-m2/deferred-items.md` documents the required manual verification steps before any live run.
+- Recommendation: no code change needed if the manual verification step is always followed before a real Tier-2/vision run; consider a startup check that refuses to run against an `[ASSUMED-*]` tag without an explicit `--i-verified-this-model` acknowledgement flag, to make the safeguard structural rather than procedural.
 
 ## Performance Bottlenecks
 
-**Disposition compose was O(files²) per directory — fixed, but scale-fragile by nature:**
-- Problem: see Tech Debt above (`disposition/rules.py`). Already fixed in `39bf1a2`
-  (per-directory memoization); flagged here because the underlying data shape (drives
-  with 19k+ files in one flat directory, common in PhotoRec/data-recovery output) makes
-  this exact class of bug easy to reintroduce.
-- Files: `src/diskarchiver/disposition/rules.py`
-- Cause: recomputing a pure per-directory function (`classify_directory`) once per member
-  file instead of once per directory.
-- Improvement path: already applied; guard with a scale benchmark in CI/pre-merge for any
-  future change to `rules.py`.
+**NFR-4 dedup "dupes" report exceeds its 30s budget at 10M-row scale (currently failing test):**
+- Problem: `tests/integration/test_scale_bench.py::test_dupes_under_30s_at_10m_rows` fails as of this analysis — the combined `dedup.reports` path (`overall_duplicate_factor` + `per_drive_duplicate_factor` + `largest_duplicate_groups` + `drive_novelty`) takes 34.57s against a synthetic 10M-row/4M-unique-object catalog, against a 30.0s budget (`_DUPES_BUDGET_S` in `tests/integration/test_scale_bench.py:44`).
+- Files: `src/diskarchiver/dedup/reports.py` (`overall_duplicate_factor`, `per_drive_duplicate_factor`, `largest_duplicate_groups`, `drive_novelty`), `tests/integration/test_scale_bench.py:241`.
+- Cause: `reports.py` layers multiple `GROUP BY`/subquery aggregations over the `v_object_locations`/`v_dupes`/`v_drive_novelty` views per call rather than sharing a single pass; at the project's stated scale envelope (≤50M raw files, 2x design margin), four sequential full-catalog aggregation queries compound past budget.
+- Improvement path: profile with `EXPLAIN QUERY PLAN` per query (the module doc references this discipline from 02-15); consider computing the four reports from one combined query/materialized temp view, or accept a documented budget increase if 34.57s at 2x margin (10M of a ≤50M-file design ceiling) is judged acceptable — but the test is currently RED and should not be left failing silently.
 
-**No pre-scan survey — large/irrelevant trees discovered only by hashing them first:**
-- Problem: `scan --exclude PATTERN` requires the user to already know what to exclude;
-  there is no cheap metadata-only pass to discover large subtrees (e.g. a 9k-file
-  `.bitcoin` node, 145 GB of `.dmg` images) before committing to a full byte-hashing pass.
-- Files: `src/diskarchiver/commands/scan.py`, `src/diskarchiver/scan/walk.py`,
-  `src/diskarchiver/scan/exclude.py`
-- Cause: missing feature, not a bug — tracked as pending todo
-  `2026-07-08-pre-scan-survey-to-flag-large-dirs-and-files-for-exclusion.md`.
-- Improvement path: add a `--survey`/`--dry-run` metadata-only walk (stat only, no BLAKE3)
-  that reports largest subtrees/files and optionally emits ready-to-paste `--exclude`
-  patterns, per the todo's design notes.
+**Single dedicated catalog-writer thread is a hard serialization point:**
+- Problem: `CatalogWriter` (`src/diskarchiver/catalog/writer.py`) is the sole SQLite write connection for the entire tool — every concurrent drive pipeline funnels through one bounded queue (`DEFAULT_QUEUE_MAXSIZE = 10_000`), batching at 500 rows/5s.
+- Files: `src/diskarchiver/catalog/writer.py:19-30`.
+- Cause: SQLite permits exactly one writer globally even in WAL mode — this is a deliberate, well-documented architectural choice (SPEC §11.1, RESEARCH Pattern 1), not an oversight.
+- Improvement path: no action needed unless a future NFR-13 (near-linear multi-drive scaling) benchmark shows the writer thread itself (rather than I/O) is the bottleneck; if so, larger batch sizes or write-ahead batching heuristics are the likely lever, not multiple writers (that path is architecturally closed).
 
 ## Fragile Areas
 
-**Single-writer SQLite catalog — correctness depends on the one-writer invariant holding:**
-- Files: `src/diskarchiver/catalog/writer.py`, `src/diskarchiver/catalog/db.py`
-- Why fragile: SQLite permits exactly one writer globally even in WAL mode; the entire
-  concurrency model funnels every producer (N concurrent drive pipelines) through a
-  single `CatalogWriter` thread with a bounded queue, batching commits at 500 rows or 5s.
-  Any code path that opens a second write connection directly (bypassing `CatalogWriter`)
-  would silently reintroduce `SQLITE_BUSY`/corruption risk under concurrency; the module
-  docstring is explicit that "no second write connection is ever opened."
-- Safe modification: any new command/pipeline that needs to write must route through the
-  existing `CatalogWriter` instance, never open its own write-mode connection.
-- Test coverage: `tests/chaos/test_kill9_cas_write.py`, `tests/chaos/test_kill9_resume.py`,
-  `tests/chaos/test_kill9_snapshot.py`, `tests/integration/test_writer_failure.py` exercise
-  crash/resume paths; no test currently asserts a *second* writer connection is rejected
-  or detected at runtime (relies entirely on code discipline, not a guard).
+**Tier-1 kind-vocabulary coupling between scan and classify:**
+- Files: `src/diskarchiver/scan/` (kind detection), `src/diskarchiver/classify/placement_rules.py`, `config/categories.toml`.
+- Why fragile: the two subsystems were authored against different kind vocabularies (see Tech Debt above) with no shared enum/constant or contract test enforcing they intersect — a silent 0%-coverage failure mode with no exception raised.
+- Safe modification: any change to `files.kind` values in the scanner or to `tier1_category_map` keys in `categories.toml` should be paired with a coverage assertion test (e.g. every kind value emitted by the scanner has at least one non-empty resolution path in `tier1_category_map`, or is intentionally routed to Tier-2).
+- Test coverage: `tests/unit/test_placement_rules.py`, `tests/integration/test_tier1_coverage.py` exist but did not catch the real-corpus 0% coverage — they likely exercise the fine-grained vocabulary directly rather than the scanner's actual coarse output. Worth extending to cover the true `files.kind` distribution.
 
-**Ambiguous multi-tree object placement depends on deterministic SQL row ordering:**
-- Files: `src/diskarchiver/classify/tree_verdict.py` (`propagate`)
-- Why fragile: an object that belongs to more than one "skip tree" needs a single,
-  reproducible governing verdict across re-runs (FR-C5 idempotency). This was previously
-  non-deterministic (WR-05, fixed in `ff7fd31`) because the sightings scan relied on
-  unordered SQLite iteration order; it now uses an explicit `ORDER BY hash,
-  tree_instance_id` plus an in-Python "keep the lowest tree id" reduction.
-- Safe modification: any change to the sightings query in `propagate` must preserve the
-  explicit `ORDER BY` — removing it silently reintroduces non-determinism that only shows
-  up on re-runs against objects with >1 governing tree, which may not appear in small test
-  fixtures.
-- Test coverage: `tests/unit/test_tree_verdict_propagation.py` including
-  `test_multi_tree_member_confidence_is_deterministic` locks this in.
+**Vision text/image transport boundary:**
+- Files: `src/diskarchiver/vision/classify.py`, `src/diskarchiver/llm/adapters/openai_compat.py`, `src/diskarchiver/llm/adapters/ollama_native.py`.
+- Why fragile: `item["thumbnail"]` is attached by the vision layer but silently dropped by both adapters with no error, warning, or test asserting image bytes actually reach the wire — a classic "plumbing exists on both ends, not connected in the middle" gap that only manifests once `[vision].enabled=true` and a real vision model is wired up.
+- Safe modification: before enabling the vision slice, add an adapter-level test asserting the outgoing HTTP payload contains the thumbnail bytes (base64/image-part) whenever `item.get("thumbnail")` is present.
+- Test coverage: `tests/unit/test_thumbnails.py`, `tests/integration/test_vision_classify.py` exist and pass, but (per the module's own design notes) all vision-routing tests run against the deterministic mock adapter, which does not model wire-payload shape.
 
-**Placement-rule path-token matching previously false-matched on substrings:**
-- Files: `src/diskarchiver/classify/placement_rules.py` (`classify_object`,
-  `_PATH_DOC_TOKENS`)
-- Why fragile: token matching against path components (e.g. `"tax"`) previously matched
-  as an unbounded substring, so `"taxonomy"` or `"syntax"` false-triggered the tax-document
-  rule (WR-02, fixed in `bfcd68a` — now matches whole path segments only, with plural forms
-  like `"invoices"` explicitly enumerated where needed to preserve legitimate routes).
-- Safe modification: any new token added to `_PATH_DOC_TOKENS` (or sibling token sets)
-  must consider whether a plural/compound form should also be enumerated, since matching
-  is now segment-exact, not substring/prefix.
-- Test coverage: `test_path_token_matches_whole_segment_not_substring` in
-  `tests/unit/test_placement_rules.py`.
+**`disposition` naming survives as an internal DB/schema vocabulary token after the `selection/` rename:**
+- Files: `src/diskarchiver/llm/schema.py:82-83` (stage token stays `"disposition"` by design), `src/diskarchiver/classify/coverage.py`, `src/diskarchiver/classify/tier2.py`, `src/diskarchiver/llm/batch.py`, `src/diskarchiver/llm/retry.py`, `src/diskarchiver/llm/prompt.py` (all use `stage='disposition'` as a literal SQL/schema string).
+- Why fragile: the module `disposition/` was renamed to `selection/` on 2026-07-09 (quick `260709-k2o`), but `"disposition"` remains the on-wire/on-disk stage token in the `classifications` table and JSON schema by explicit, documented decision (avoids a data migration). A future contributor searching for "disposition" in the codebase will find it live and current in SQL/schema code, not dead — this is intentional but easy to misread as leftover debt.
+- Safe modification: do not rename the `stage='disposition'` token without a catalog migration; any new code should follow the existing convention (Python module/API surface = `selection`, persisted stage value = `"disposition"`).
+- Test coverage: `tests/unit/test_selection.py`, `tests/unit/test_schema_and_retry.py` exercise this boundary.
 
 ## Scaling Limits
 
-**Design envelope is explicit and bounded, but Tier-2 throughput is the practical ceiling:**
-- Current capacity: SPEC's stated scale envelope is ≤50 drives, ≤100 TB raw, ≤50M raw
-  files, ≤20M unique objects, with 2x design margin (NFR-2); scanning is I/O-bound at
-  roughly USB2 speeds (~30 MB/s).
-- Limit: because Tier-1 rule coverage can be near-zero on recovery-heavy corpora (see Tech
-  Debt above), the practical bottleneck shifts to Tier-2 LLM throughput — NFR-7 sets a
-  ~336h (2-week) wall-clock ceiling for full-corpus classification, validated only via a
-  mock-provider estimator so far (deferred human item, see `03-VERIFICATION.md`). A
-  300-object live dry-run took ~18 minutes on a local Qwen2.5-14B-4bit MLX endpoint —
-  extrapolated naively, a corpus the size of the measured ADATA drive (~65k objects, almost
-  entirely Tier-2-bound) would be well outside a comfortable wall-clock budget without a
-  faster model/hardware or higher Tier-1 coverage.
-- Scaling path: `src/diskarchiver/llm/batch.py` batches requests against the probed
-  context window (`max_context`); `src/diskarchiver/llm/estimate.py` projects wall-clock
-  from measured `tokens_per_sec`. The main scaling levers are model choice/hardware
-  (outside this codebase's control) and improving Tier-1 rule coverage for recovery-style
-  corpora (see Tech Debt above) to shrink the Tier-2 remainder.
+**Design envelope:** ≤50 drives, ≤100TB raw, ≤50M raw files, ≤20M unique objects, with a stated 2x design margin (per `CLAUDE.md`/SPEC §NFR-2).
+
+**Dedup reporting at 10M rows / 4M unique objects:** current capacity measured at 34.57s for the combined `dupes` report (see Performance Bottlenecks) — already over the 30s budget at roughly 1/5 of the raw-file ceiling and 1/5 of the unique-object ceiling. Scaling path: query consolidation/indexing work is needed before reaching the stated 50M-file ceiling if the 30s budget is to hold at full scale, not just at the current 10M-row benchmark point.
+
+**Single catalog writer thread:** bounded queue of 10,000 batched `(sql, rows)` entries at 500 rows/5s batching — not yet benchmarked against the full ≤50M-file / ≤20M-unique-object ceiling for write throughput (only read-path dedup reporting has a scale benchmark today, per `tests/integration/test_scale_bench.py`).
 
 ## Dependencies at Risk
 
-**`pyarrow` (optional parquet export) — never installed or verified:**
-- Risk: not a supply-chain risk per se — it is deliberately NOT added to
-  `pyproject.toml`/`uv.lock` yet. `export --format parquet` raises a clean
-  `click.ClickException` pointing at JSON/CSV when pyarrow is absent, rather than a raw
-  `ImportError`.
-- Impact: parquet export (FR-Q5 optional path) is unavailable until a human runs the
-  package-legitimacy verification and explicitly adds `pyarrow` under an optional extra
-  (see `.planning/phases/03-classification-m2/deferred-items.md`, "03-09 Task 2").
-- Migration plan: none needed — this is an intentionally deferred optional dependency, not
-  a dependency that needs replacing.
+**`pyarrow` (optional, not yet installed) for parquet export:**
+- Risk: `commands/export.py:160-171` gates `--format parquet` behind a lazy `pyarrow` import; the package legitimacy verification + install was explicitly deferred (`.planning/phases/03-classification-m2/deferred-items.md`, "03-09 Task 2") and `pyarrow` is not in `pyproject.toml`/`uv.lock`.
+- Impact: `export --format parquet` raises a clean `ClickException` today (not a bug — documented, tested clean-absence behavior via `tests/unit/test_export.py`), but parquet output is entirely unavailable until a human verifies and installs the dependency.
+- Migration plan: none needed unless parquet output is actually wanted; JSON/CSV cover the FR-Q5 pilot-inspection surface today.
 
-**Real LLM endpoints (MLX / Ollama) are dev/runtime infrastructure, not pinned dependencies:**
-- Risk: `src/diskarchiver/llm/adapters/openai_compat.py` and `ollama_native.py` talk to
-  whatever model is configured; the actual model tags shipped in code/docs are explicitly
-  `[ASSUMED-...]` placeholders pending human verification against the model's official
-  card (per `deferred-items.md`, 03-06/03-08).
-- Impact: NFR-7 (compute ceiling) and NFR-11 (two-adapter parity) are validated only
-  against the deterministic `MockProvider`; both `test_two_adapter_parity.py` (a
-  `@pytest.mark.slow` test) and the live pilot gate remain deferred human-verification
-  items until real endpoints are stood up per memory `mlx-endpoint-setup`.
-- Migration plan: not applicable — this is the intended local-only design (DD-12); the
-  risk is entirely in "has this been run against a real model yet," tracked explicitly in
-  `.planning/phases/03-classification-m2/03-HUMAN-UAT.md` and `deferred-items.md`.
+**Local LLM runtimes (MLX / Ollama) — verified-but-not-installed in this environment:**
+- Risk: `llm/adapters/openai_compat.py` and `ollama_native.py` are unit-tested only against the mock provider; no live runtime is installed in this repo's environment, so NFR-7 (throughput ceiling) and NFR-11 (two-adapter parity) are validated only at the code/estimator level, not against a real model.
+- Impact: `tests/integration/test_two_adapter_parity.py` and the real-endpoint pilot test in `tests/integration/test_pilot_bars.py` SKIP whenever no localhost endpoint is reachable — this is the current state of this environment.
+- Migration plan: none required in-repo; this is a documented, deliberate "blocking-human" checkpoint per `.planning/phases/03-classification-m2/deferred-items.md` — the user must independently verify and install mlx-lm/Ollama per `memory/mlx-endpoint-setup.md` before live validation.
 
 ## Missing Critical Features
 
-**Tier-2 coverage/quality reporting is Tier-1-only:**
-- Problem: `classify --coverage` and `taxonomy_fit_report` query `tier='rule'` placements
-  only; Tier-2 LLM placements (`tier='llm'`) are completely invisible to the existing
-  coverage report. After a real dry-run placed 300 objects via the LLM, `--coverage` still
-  reported `0.0% (0/64903)` because those rows are `tier='llm'`.
-- Blocks: the label-free M2 gate (todo `2026-07-09-run-m2-pilot-as-label-free-gate`) needs
-  auto-placement rate, review-queue size, and per-bucket Tier-2 volume — none of which can
-  currently be read from any existing report. Tracked as pending todo
-  `2026-07-09-coverage-report-is-tier1-only-add-tier2-placement-metrics.md`.
-  Files: `src/diskarchiver/classify/coverage.py`, `src/diskarchiver/commands/classify.py`.
+**`watch` (Living Archive, M6/L11) is not implemented:**
+- Problem: CLAUDE.md's project description states the tool "becomes a living archive" via a continuous `watch` service on `INGEST/`, but no `watch` command, `watchdog` dependency, or INGEST-monitor code exists yet (`grep` for `watchdog`/`def watch` in `src/diskarchiver` returns nothing beyond SPEC references).
+- Blocks: continuous unattended ingest (FR-W1-W6); this is expected — per `.planning/ROADMAP.md`, L11 (Living Archive) is a planned future layer (M6), not yet started. The current milestone position is L2 (Unit lock-in) per `.planning/STATE.md`.
 
-**No explicit re-downloadable/regenerable disposition rule for large regenerable payloads:**
-- Problem: the guiding "if it can be obtained again, discard-eligible; if user-generated,
-  keep" principle is applied ad hoc (via manual `scan --exclude`) but not encoded as a
-  first-class skip-reason or rule pack — e.g. a full Bitcoin blockchain node (~9k block
-  files) has no clean `SKIP_REASONS` bucket (not `application`/`cache`/`empty`/
-  `installer`/`junk`/`os`) and must be manually excluded per drive.
-- Blocks: consistent, auditable disposition of regenerable bulk data across drives without
-  per-drive manual intervention. Tracked as pending todo
-  `2026-07-09-encode-keep-discard-principle-re-downloadable-skip-user-gene.md`.
-  Files: `src/diskarchiver/disposition/rules.py`, `src/diskarchiver/llm/schema.py`
-  (`SKIP_REASONS`), `src/diskarchiver/llm/prompt.py`, `SPEC.md` (FR-C9).
-
-**`openai_compat` adapter has no automatic `max_context` detection:**
-- Problem: `max_context` is read from config only (`int(cfg.get("max_context", 0) or 0)`);
-  when absent, the Tier-2 batch packer aborts the entire run with a cryptic error
-  ("cannot pack Tier-2 batches against an un-probed context window ... probe the provider
-  first") rather than either auto-detecting it from the endpoint or naming the exact
-  config fix. Hit live during the dry-run; worked around by manually adding
-  `max_context = 32768` to `diskarchiver.toml`.
-- Blocks: first-run UX for anyone standing up a local endpoint per the documented MLX
-  setup without already knowing to add `max_context`. Tracked as pending todo
-  `2026-07-09-openai-compat-adapter-should-auto-detect-max-context.md`.
-  Files: `src/diskarchiver/llm/adapters/openai_compat.py:110,147`,
-  `src/diskarchiver/llm/batch.py:85`.
+**Linux/Windows platform adapters are stub `NotImplementedError` skeletons:**
+- Problem: `src/diskarchiver/platform/linux.py` (25 lines) and `src/diskarchiver/platform/windows.py` (27 lines) implement the `Platform` interface (`volume_identity`, `mount_source_readonly`, `query_smart`, `read_birthtime`) with every method raising `NotImplementedError` — by explicit design ("skeletal in M0 ... full parity is M6 (NFR-12)", `src/diskarchiver/platform/linux.py:1-11`).
+- Blocks: any real (non-macOS) drive campaign or CI smoke test today; `tests/unit/test_platform.py:91` parametrizes both classes but only to assert the `NotImplementedError` contract, not real behavior.
 
 ## Test Coverage Gaps
 
-**Live-endpoint-dependent behavior only verified against the deterministic mock:**
-- What's not tested (in CI / non-`slow` runs): NFR-7 wall-clock ceiling under real model
-  throughput, NFR-11 two-adapter parity (OpenAI-compatible vs. native Ollama) on identical
-  input, and any live vision-model behavior (FR-C6).
-- Files: `tests/integration/test_two_adapter_parity.py` (`@pytest.mark.slow`, skips cleanly
-  with no reachable endpoint), `tests/integration/test_pilot_bars.py`
-  (`test_pilot_against_real_endpoint_is_the_m2_gate_artifact`, same skip pattern),
-  `tests/integration/test_vision_classify.py`
-- Risk: all Tier-2/vision logic is exercised end-to-end only against `MockProvider`
-  (`src/diskarchiver/llm/adapters/mock.py`); real-adapter request/response shape drift
-  (e.g. a model server changing its JSON-schema enforcement behavior) would not be caught
-  until a human runs the slow suite against a live endpoint.
-- Priority: Medium — by design (DD-12 local-only, no CI-reachable LLM), but worth ensuring
-  the slow suite is actually re-run by a human after any adapter change, not just skipped
-  silently in day-to-day development.
+**Full test suite currently has one failing test:** `tests/integration/test_scale_bench.py::test_dupes_under_30s_at_10m_rows` (see Performance Bottlenecks) — 517 passed, 4 skipped, 1 failed, 8 deselected (`-m "not slow"`) as of this analysis. This is a real, currently-red gate, not a hypothetical gap.
 
-**No test asserts the single-writer SQLite invariant is enforced at runtime:**
-- What's not tested: whether opening a second write-mode connection to the catalog (a
-  programmer error, not a user action) is detected/rejected, versus just documented as "never
-  do this" in the `CatalogWriter` docstring.
-- Files: `src/diskarchiver/catalog/writer.py`, `src/diskarchiver/catalog/db.py`
-- Risk: relies entirely on code discipline; a future contributor adding a new command that
-  opens its own write connection (instead of routing through `CatalogWriter`) would not be
-  caught by any existing test until it caused a `SQLITE_BUSY` failure or silent corruption
-  under real concurrency.
-- Priority: Low — the pattern is simple and consistently followed today (verified by
-  grep: no second write-mode `sqlite3.connect` call outside `catalog/db.py`), but the gap
-  is real.
+**Tier-1 placement coverage tests don't reflect the real scanner's kind vocabulary:**
+- What's not tested: `tests/unit/test_placement_rules.py` and `tests/integration/test_tier1_coverage.py` did not catch the real-corpus 0%-coverage failure (verified live against `catalog_adata.sqlite`, 65,380 objects) — suggesting these tests exercise `tier1_category_map`'s fine-grained keys directly rather than the scanner's actual coarse `files.kind` output.
+- Files: `tests/unit/test_placement_rules.py`, `tests/integration/test_tier1_coverage.py`, `src/diskarchiver/scan/`.
+- Risk: any future change to either side of the kind-vocabulary boundary can silently regress coverage to 0% again without a test failing.
+- Priority: High — directly blocks the M2 gate per `.planning/todos/pending/2026-07-10-fix-tier-1-placement-kind-vocabulary-mismatch-0pct-coverage.md`.
 
-**BIP-39 / Monero wordlist detectors have no adversarial/edge-case corpus beyond fixtures:**
-- What's not tested: partial seed phrases, non-English BIP-39 wordlists, phrases split
-  across multiple files/streams, or phrases embedded in otherwise-binary data beyond what
-  `tests/fixtures/sensitive_corpus.py` and `tests/unit/test_sensitive.py` cover.
-- Files: `src/diskarchiver/disposition/sensitive.py` (bip39/monero layers),
-  `src/diskarchiver/disposition/wordlists/bip39_english.py`,
-  `src/diskarchiver/disposition/wordlists/monero_english.py`,
-  `tests/unit/test_sensitive.py` (543 lines — the largest test file in the suite),
-  `tests/fixtures/sensitive_corpus.py`
-- Risk: given the G1-critical nature of this detector (a false negative here is permanent
-  fund/secret loss), any real-world seed-phrase encoding not represented in the fixture
-  corpus (e.g. non-English wordlists, unusual delimiters, phrases split across a directory
-  of small files) would silently pass through undetected.
-- Priority: High — flag any real-drive false negative found here as a G1-severity bug,
-  not a routine test-coverage gap; consider periodically expanding the fixture corpus with
-  real-world-shaped (but synthetic) edge cases as drives are processed.
+**Vision adapter payload shape (image transport) is untested at the wire level:**
+- What's not tested: no test asserts that `item["thumbnail"]` bytes actually appear in the outgoing HTTP payload built by `openai_compat._build_payload` or `ollama_native._build_payload` when vision is enabled.
+- Files: `src/diskarchiver/vision/classify.py`, `src/diskarchiver/llm/adapters/openai_compat.py`, `src/diskarchiver/llm/adapters/ollama_native.py`, `tests/integration/test_vision_classify.py`.
+- Risk: the WR-04 image-transport gap (see Tech Debt) could persist through further vision-slice development without a failing test.
+- Priority: Medium — the slice is off by default (`[vision].enabled=false`) so no user-facing impact today, but it must be closed before that default is flipped.
+
+**No live-endpoint validation for NFR-7 (throughput ceiling) or NFR-11 (adapter parity) in this environment:**
+- What's not tested: `tests/integration/test_two_adapter_parity.py` and the real-endpoint slice of `tests/integration/test_pilot_bars.py` SKIP without a reachable localhost LLM endpoint.
+- Files: `tests/integration/test_two_adapter_parity.py`, `tests/integration/test_pilot_bars.py`.
+- Risk: throughput/parity claims rest entirely on mock-provider tests + one manual dry-run (300/300 placements) until a human completes the deferred runtime-install checkpoint.
+- Priority: Medium — deliberate, documented "blocking-human" deferral (`.planning/phases/03-classification-m2/deferred-items.md`), not an oversight.
 
 ---
 
-*Concerns audit: 2026-07-09*
+*Concerns audit: 2026-07-10*

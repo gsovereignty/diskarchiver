@@ -1,195 +1,172 @@
 # Testing Patterns
 
-**Analysis Date:** 2026-07-09
+**Analysis Date:** 2026-07-10
 
 ## Test Framework
 
 **Runner:**
-- `pytest` >= 8.0 (declared in `pyproject.toml` `[dependency-groups] dev`)
-- Config: `[tool.pytest.ini_options]` in `pyproject.toml` — `testpaths = ["tests"]`
+- `pytest` >= 8.0 (dev dependency group in `pyproject.toml`), no plugins beyond core pytest (no `pytest-cov`, `pytest-mock`, or `pytest-asyncio` in `pyproject.toml`/`uv.lock`).
+- Config: `[tool.pytest.ini_options]` in `pyproject.toml` — `testpaths = ["tests"]`, plus three custom markers: `slow` (live-endpoint / real-runtime tests), `hardware` (requires real drive/SMART hardware), `benchmark` (throughput/perf).
 
-**Assertion Library:**
-- Plain `assert` statements (pytest's assertion rewriting) — no `unittest.TestCase`, no third-party assertion library (e.g. no `pytest-assume`, no `hamcrest`).
+**Assertion Library:** plain `assert` (pytest's rewritten assert, no `unittest.TestCase`/`assertEqual` anywhere).
 
 **Run Commands:**
 ```bash
-uv run pytest                          # Run all tests
-uv run pytest -m "not slow"            # Skip chaos/slow tests
-uv run pytest -m "not hardware"        # Skip tests needing real drive/SMART hardware
-uv run pytest -m "not benchmark"       # Skip throughput/perf benchmarks
-uv run pytest tests/unit               # Run only unit tests
-uv run pytest tests/integration        # Run only integration tests
-uv run pytest tests/chaos              # Run only chaos/kill-9 tests (slow)
-uv run pytest -k test_name             # Run a single test by name
+.venv/bin/python -m pytest                       # Run everything, including slow/hardware/benchmark
+.venv/bin/python -m pytest -m "not slow"          # The standard fast/CI-safe run (~518 tests green as of 2026-07-10)
+.venv/bin/python -m pytest -m "not slow and not hardware and not benchmark"  # Narrowest safe subset
+.venv/bin/python -m pytest tests/unit/test_selection.py -q   # Single file
+.venv/bin/python -m pytest -k "keep_dominance"    # By name substring
+.venv/bin/ruff check src tests                    # Lint gate (must pass alongside tests)
 ```
-No coverage tool (`pytest-cov`, `coverage.py`) is configured — no coverage command exists in this repo.
+No coverage tooling is configured (`pytest-cov` absent) — there is no `--cov` flag or coverage threshold enforced; test-quality gating in this repo is (a) the fast-suite pass/fail count and (b) `ruff check`.
+
+**Note on flakiness:** `tests/integration/test_scale_bench.py::test_dupes_under_30s_at_10m_rows` enforces a hard wall-clock NFR-4 budget (`elapsed < 30.0s`) against a synthetic 10M-row / 4M-object bulk-loaded catalog. This is machine-load-sensitive — a 2026-07-10 local run observed 33.42s (fail) on one pass; treat scale-bench failures as budget/perf regressions to investigate, not automatically as correctness bugs, but do not silently raise the budget without checking for a real regression first. This and `tests/integration/test_throughput_bm.py` are the two performance-budget suites; both run inside the default (non-`slow`) suite, so a fail here fails the "green" bar.
 
 ## Test File Organization
 
-**Location:**
-- Fully separated from source: all tests live under `tests/`, mirroring feature areas rather than mirroring `src/diskarchiver/` package structure 1:1. There is no co-location of `test_*.py` next to implementation files.
+**Location:** Three top-level suites plus shared fixtures/helpers:
+- `tests/unit/` — pure-logic and single-module tests, DB access limited to an in-memory or `tmp_path`-backed `sqlite3.Connection` via fixtures; no real subprocess/network/filesystem-drive interaction.
+- `tests/integration/` — multi-module flows through the CLI (`CliRunner`) or multiple collaborating modules against a real (tmp-path) catalog + filesystem tree; includes the perf/scale suites and the `@pytest.mark.slow` live-endpoint parity tests.
+- `tests/chaos/` — kill-and-resume fault-injection tests (`test_kill9_cas_write.py`, `test_kill9_resume.py`, `test_kill9_snapshot.py`, `test_ingest_resume.py`) that simulate hard process termination mid-write and assert the catalog/CAS resume cleanly (NFR-2 completeness-under-interruption).
+- `tests/fixtures/` — shared, non-test-prefixed factory modules imported *by* tests, not collected as tests themselves: `catalog_m1.py` (deterministic M1-shape catalog corpus for Phase-3/Tier-2 tests), `multi_drive.py` (synthetic multi-drive source tree + catalog), `scale.py` (bulk row generator for scale-bench), `sensitive_corpus.py` (FR-S11 sensitive-file corpus).
+- `tests/conftest.py` — the single shared fixture file for the whole suite (no per-directory `conftest.py` overrides observed).
 
-**Directory layout:**
-```
-tests/
-├── conftest.py          # Shared fixtures for the whole suite
-├── unit/                 # Pure-logic tests — 1 module/concept per file, e.g.
-│                          #   test_cas_store.py, test_disposition.py, test_platform.py
-├── integration/           # Cross-module / CLI-level tests via CliRunner or real sqlite
-│                          #   e.g. test_capture_command.py, test_dedup.py, test_m1_gate.py
-├── chaos/                 # kill -9 / crash-injection invariant tests (pytest.mark.slow)
-│                          #   e.g. test_kill9_cas_write.py, test_ingest_resume.py
-└── fixtures/              # Test-only data/corpus factories, imported lazily
-                            #   e.g. catalog_m1.py, multi_drive.py, scale.py, sensitive_corpus.py
-```
+**Naming:** `test_<module_or_concept>.py`; test functions `def test_<behavior_description>():` in full sentences describing the assertion, e.g. `test_backup_tree_windows_skip_os_peer_documents_keep`, `test_classify_directory_never_returns_skip_junk` (`tests/unit/test_selection.py:77,88`).
 
-**Naming:**
-- Test files: `test_<subject>.py`, subject matches the module/concept under test, not necessarily the exact source filename (e.g. `test_dir_decisions.py`, `test_tree_verdict_propagation.py` test logic spread across `disposition/` and `classify/`).
-- Test functions: `test_<behavior>_<expected_outcome>` in full sentences describing the guarantee under test, e.g. `test_stage_object_never_stage_known_does_not_rewrite`, `test_finalize_published_temp_integrity_error_unlinks_temp`, `test_get_provider_rejects_non_localhost_host`. Prefer this long-descriptive-name style over terse names — the test name should read as a spec assertion on its own.
+**Structure:** Within a test file, tests are grouped under `# ── <section title> ──` divider comments that mirror the module's own section dividers (see `tests/unit/test_selection.py:30,55,101` matching `src/diskarchiver/selection/rules.py:184`).
 
 ## Test Structure
 
-**Suite Organization (flat function-per-test, no test classes):**
+**Suite Organization:**
 ```python
-def test_stage_object_publishes_and_rehashes_equal(cas_dest):
-    staging_root = _staging(cas_dest)
-    content = b"hello cas world\n" * 200
-    digest = _digest(content)
-    src = cas_dest / "src.bin"
-    src.write_bytes(content)
+"""Unit tests for the Tier-1 selection rules (Plan 02-04, FR-C9).
 
-    result = store.stage_object(os.fspath(src), staging_root, digest)
+Task 2 covers the pure surface: ...
+Task 3 covers keep-dominance object-verdict composition ...
+"""
 
-    assert result.published is True
-    assert result.already_known is False
-    assert result.hash == digest
-    assert result.size == len(content)
-    final = store.cas_object_path(staging_root, digest)
-    assert os.path.exists(final)
-    assert _digest(Path(final).read_bytes()) == digest
-    assert _tmps_in_shard(staging_root, digest) == []
+from __future__ import annotations
+
+import sqlite3
+import pytest
+
+from diskarchiver import config
+from diskarchiver.catalog.writer import CatalogWriter
+from diskarchiver.selection import rules
+
+
+@pytest.fixture
+def rulepack() -> dict:
+    return config.load_rule_pack("junk").sections
+
+
+# ── vocabulary + skip() guard ──────────────────────────────────────────────────
+def test_vocab_is_exact_spec_v1_set() -> None:
+    assert rules.SKIP_REASONS == frozenset({"os", "application", "cache", "installer", "junk", "empty"})
 ```
-(from `tests/unit/test_cas_store.py`)
+(`tests/unit/test_selection.py:1-52`)
 
 **Patterns:**
-- Arrange/Act/Assert with a visible blank-line separation between arrange and act — no explicit `# Arrange`/`# Act`/`# Assert` comment markers; the blank line does the job.
-- Small module-private helper functions (`_digest`, `_staging`, `_tmps_in_shard`, `_query`, `_seed_preflight_pass`, `_build_src`) at the top of each test file factor out repeated setup/query logic specific to that file — not shared across files unless promoted to `conftest.py` or `tests/fixtures/`.
-- No explicit teardown in most tests — relies on pytest's `tmp_path` fixture for automatic cleanup; fixtures that open real resources (DB connections) use `try/finally` with `yield` to guarantee `conn.close()` (see `tmp_catalog`, `m1_catalog`, `multi_drive_catalog` in `tests/conftest.py`).
+- Setup: prefer pytest fixtures (function-scoped, from `conftest.py` or file-local) over `setUp`/manual construction; local helper functions prefixed `_` build multi-row scenarios inline (e.g. `_seed_drive`, `_add`, `_backup_markers` in `tests/unit/test_selection.py:105-150`) rather than a generic ORM-style factory.
+- Teardown: fixtures that open a resource `yield` it and close in a `finally` (`tmp_catalog`, `m1_catalog`, `multi_drive_catalog` all `conn.close()` on teardown — `tests/conftest.py:112-232`). Nothing relies on implicit garbage collection to close sqlite connections.
+- Assertion: direct `assert expr` and `with pytest.raises(ValueError): ...` for expected exceptions (`tests/unit/test_selection.py:43-45`). No custom assertion helper library.
 
 ## Mocking
 
-**Framework:** No `unittest.mock` / `pytest-mock` library in dependencies. Two distinct mocking strategies are used instead:
+**Framework:** No `unittest.mock`/`MagicMock`/`pytest-mock` usage anywhere in `tests/` — this is a deliberate convention. Two techniques substitute for mocking:
+1. **Duck-typed fakes** built with `types.SimpleNamespace`, matching the real collaborator's attribute/method shape without importing it, so the fixture stays valid even before the real module exists (`fake_platform`, `mock_preflight_platform` in `tests/conftest.py:66-197`).
+2. **`monkeypatch`** (pytest's built-in fixture) for patching module attributes/environment/functions in place — used in `tests/unit/test_config_llm_sections.py`, `test_thumbnails.py`, `test_preflight_probes.py`, `test_sensitive.py`, `test_snapshot.py`, `test_time_machine.py`, `test_events.py`, `test_slug.py`, `test_platform.py`, `test_cli_verbs.py`, `test_excerpt.py`, and several `tests/integration/*` files.
+3. **A real fake LLM provider class** — `MockProvider` in `src/diskarchiver/llm/adapters/mock.py` implements the actual `Provider` protocol with deterministic, no-I/O logic (a "test double" shipped in `src/`, not `tests/`, because the CLI/config also select it as a real provider option for offline dry-runs) — see `src/diskarchiver/llm/adapters/mock.py:1-115`.
 
-1. **`monkeypatch` fixture** (pytest built-in) for patching module attributes/functions at the specific dotted path:
+**Patterns:**
 ```python
-monkeypatch.setattr("diskarchiver.platform.macos.shutil.which", lambda name: None)
-monkeypatch.setattr(
-    "diskarchiver.platform.get_platform", lambda: fake_platform, raising=False
-)
+@pytest.fixture
+def fake_platform():
+    """A deterministic, duck-typed Platform for tests."""
+    def _identity(mount: str):
+        return types.SimpleNamespace(uuid="FAKE-UUID-0000-0000", ...)
+    def _smart(device: str):
+        return types.SimpleNamespace(status="unavailable", device_type=None)
+    return types.SimpleNamespace(
+        volume_identity=_identity,
+        query_smart=_smart,
+        resolve_device_node=lambda mount: mount,
+        mount_source_readonly=_readonly,
+        read_birthtime=_birthtime,
+        inhibit_sleep=lambda: contextlib.nullcontext(),
+    )
 ```
-(from `tests/unit/test_platform.py` and `tests/integration/test_capture_command.py`)
+(`tests/conftest.py:66-109`)
 
-2. **Duck-typed fake objects** via `types.SimpleNamespace` for anything with a multi-method interface (platform adapters, preflight probes) — built as pytest fixtures returning a `SimpleNamespace` whose attributes are plain functions/lambdas matching the real interface's shape, with no import of the real interface module (so fixture definition never breaks if the real module doesn't exist yet). See `fake_platform` and `mock_preflight_platform` in `tests/conftest.py`.
+**What to Mock:** OS/hardware boundaries that are expensive, non-deterministic, or physically unavailable in CI — the `Platform` adapter (volume identity, SMART, device-node resolution, sleep-inhibit), destination capability probes (`mock_preflight_platform`), and LLM providers (`MockProvider`).
 
-3. **Dedicated in-repo mock implementations** for larger interfaces: `MockProvider` in `src/diskarchiver/llm/adapters/mock.py` is a real, shippable implementation of the `Provider` protocol (selectable via config, not just test-only) — deterministic, network-free, with test-controlling knobs (`malformed_ids`, `enforces_grammar`) documented directly on the constructor. This is the pattern to follow for any new pluggable-backend interface: ship a first-class deterministic mock adapter alongside the real ones, rather than mocking with a generic mocking library.
-
-**What to Mock:**
-- OS/platform-dependent calls (`shutil.which`, SMART queries, volume identity) — always through the `Platform` duck-type fixture, never real hardware in unit/integration tests.
-- LLM backends — always `MockProvider`, selected via config string (`test_get_provider_selects_mock_by_config_alone`), never a real network call in tests (`LocalHostError` actively rejects non-loopback hosts even if attempted).
-- Time — fixed ISO-8601 UTC constants at module level in test files needing determinism, e.g. `_NOW = "2026-07-07T00:00:00Z"` in `tests/integration/test_capture_command.py`.
-
-**What NOT to Mock:**
-- SQLite: tests use real `sqlite3.Connection` objects against real (tmp_path-backed or in-memory) catalog files with real migrations applied (`tmp_catalog` fixture) — never a mocked DB layer.
-- The filesystem: tests write real files under `tmp_path` and assert on real `os.stat`/`os.path.exists` results (e.g. verifying inode/mtime unchanged to prove no-rewrite) rather than mocking `os` calls.
-- BLAKE3 hashing: always the real `blake3` library computing real digests — hash mismatches are simulated by injecting a *fake `hash_fn` callable* (dependency injection), not by mocking the `blake3` module itself.
+**What NOT to Mock:** The catalog (sqlite3) and filesystem — both are always real, backed by `tmp_path`/`tmp_catalog`/in-memory sqlite, never mocked out, because correctness assertions need real SQL semantics and real file I/O behavior (e.g. atomic rename, WAL). CAS writes, hashing (BLAKE3), and catalog writer batching are exercised for real.
 
 ## Fixtures and Factories
 
 **Test Data:**
 ```python
 @pytest.fixture
-def cas_dest(tmp_path: Path) -> Path:
-    """A single-filesystem CAS/ingest destination root under ``tmp_path``."""
-    dest = tmp_path / "dest"
-    for sub in ("staging", "INGEST", "archive"):
-        (dest / sub).mkdir(parents=True, exist_ok=True)
-    return dest
+def synthetic_tree(tmp_path: Path) -> Path:
+    """A synthetic source tree exercising the walk edge cases (FR-S1)."""
+    root = tmp_path / "source"
+    root.mkdir()
+    (root / "small.txt").write_bytes(b"hello world\n")
+    ...
+    nfd_name = unicodedata.normalize("NFD", "café.txt")
+    (root / nfd_name).write_bytes(b"accented name\n")
+    (root / "link_to_small.txt").symlink_to(root / "small.txt")
+    (root / "broken.link").symlink_to(root / "does-not-exist.dat")
+    return root
 ```
-(from `tests/conftest.py`)
+(`tests/conftest.py:32-63`)
 
-Fixture factories that need parametrized behavior return a `make(...)` closure rather than a fixed object, so a single fixture can serve many test-specific configurations:
-```python
-@pytest.fixture
-def mock_preflight_platform():
-    def make(*, force_exdev: bool = False, force_degrade: bool = False):
-        ...
-        return types.SimpleNamespace(probe_destination=probe_destination)
-    return make
-```
-Call sites do `mock_preflight_platform(force_exdev=True)` inside the test body.
+Larger corpora are built by dedicated factory modules under `tests/fixtures/` (not fixtures themselves — plain functions, lazily imported *inside* a `conftest.py` fixture body so merely defining the fixture never breaks collection before the real module exists):
+- `tests/fixtures/catalog_m1.py::build_m1_catalog` — deterministic, BLAKE3-real-hash catalog corpus modeling the M1 shape (objects/files/tree_instances/classifications), including the two hard-coded force-override rows (`objects.sensitive=1`, `tree_instances.kind='backup:time-machine'`) that every Tier-2 test must never route through the LLM.
+- `tests/fixtures/multi_drive.py::generate_multi_drive` — synthetic multi-drive source tree + matching catalog rows for cross-drive dedup/selection tests.
+- `tests/fixtures/scale.py` — bulk row generator for the NFR-4 scale-bench (10M files / 4M objects).
+- `tests/fixtures/sensitive_corpus.py` — FR-S11 sensitive-file corpus (wallets, seed phrases via `selection/wordlists/`).
 
-**Location:**
-- Cross-cutting fixtures: `tests/conftest.py` (`cli_runner`, `synthetic_tree`, `fake_platform`, `tmp_catalog`, `cas_dest`, `mock_preflight_platform`, `m1_catalog`, `multi_drive_catalog`).
-- Larger synthetic-corpus factories (not simple fixtures — deterministic multi-row catalog builders): `tests/fixtures/catalog_m1.py` (M1-shape catalog with `objects`/`files`/`tree_instances`/`classifications`), `tests/fixtures/multi_drive.py` (real on-disk multi-drive source tree + catalog rows), `tests/fixtures/scale.py`, `tests/fixtures/sensitive_corpus.py`.
-- These factory modules are imported **lazily inside the fixture body** (`from fixtures.catalog_m1 import build_m1_catalog` inside the fixture function, not at module top), specifically so that merely defining/collecting the fixture never breaks if the target module doesn't exist yet during incremental development — documented explicitly in `tests/conftest.py`'s module docstring. Follow this pattern for any fixture referencing a not-yet-stable module.
-- Determinism is a hard requirement for synthetic corpora: fixed timestamps (`_TS` constant), real BLAKE3 digests of fixed content labels, fixed sizes — so exact row counts are asserted byte-reproducibly across runs (see `tests/fixtures/catalog_m1.py` docstring).
+**Location:** `tests/fixtures/` for factory functions; `tests/conftest.py` for the pytest fixtures that wrap and expose them.
 
 ## Coverage
 
-**Requirements:** None enforced — no `pytest-cov`, no coverage threshold configured anywhere in `pyproject.toml`.
+**Requirements:** None enforced (no `pytest-cov`, no coverage config file, no CI coverage gate found in-repo). Quality bar is: all non-slow tests pass, `ruff check` is clean, and specific NFR budgets (scale-bench, throughput) hold.
 
 **View Coverage:**
-Not applicable — no coverage tooling installed. If needed, add `pytest-cov` to the `dev` dependency group and run `uv run pytest --cov=diskarchiver`.
+```bash
+# Not configured. To ad-hoc measure, install pytest-cov first:
+uv pip install pytest-cov
+.venv/bin/python -m pytest -m "not slow" --cov=diskarchiver --cov-report=term-missing
+```
 
 ## Test Types
 
-**Unit Tests (`tests/unit/`):**
-- Scope: single module or tight cluster of pure functions (e.g. `test_cas_store.py` tests only `cas/store.py`; `test_disposition.py`, `test_placement_rules.py`, `test_dir_decisions.py` test the `disposition`/`classify` rule logic in isolation).
-- Approach: real filesystem under `tmp_path`, real hashing, injected fault-simulation callables; no real DB in most unit tests unless the fixture is `tmp_catalog`.
+**Unit Tests (`tests/unit/`):** Pure-function and single-module behavior; DB-touching unit tests use `tmp_catalog`/`m1_catalog` fixtures (real sqlite, `tmp_path`-backed) rather than a mocked connection. Examples: `tests/unit/test_selection.py` (rules), `tests/unit/test_treehash.py`, `tests/unit/test_placement_rules.py`, `tests/unit/test_cas_store.py`.
 
-**Integration Tests (`tests/integration/`):**
-- Scope: full CLI command lifecycles through `click.testing.CliRunner` invoking `diskarchiver.cli.main` in-process, or multi-module flows against a real sqlite catalog file (e.g. `test_capture_command.py`, `test_ingest.py`, `test_dedup.py`, `test_m1_gate.py`, `test_multivolume.py`).
-- Approach: builds a real source tree fixture (`_build_src`), a real destination (`cas_dest`), seeds catalog state directly via raw SQL (`_seed_preflight_pass`), invokes the CLI, then asserts on both CLI output/exit-code and post-run catalog/filesystem state.
-- Fault-injection tests: `test_read_errors.py`, `test_writer_failure.py`, `test_health_faultinject.py` simulate mid-run failures via injected callables/monkeypatch rather than real I/O errors.
+**Integration Tests (`tests/integration/`):** Full CLI-verb or multi-module flows via `CliRunner` (`cli_runner` fixture, `tests/conftest.py:26-29`) or direct multi-module orchestration against a real tmp catalog + tmp destination tree (`cas_dest` fixture). Examples: `tests/integration/test_gate1_approval.py`, `test_m1_gate.py`, `test_ingest.py`, `test_scan_fixture.py`, `test_two_adapter_parity.py` (the sole `@pytest.mark.slow` cross-runtime parity test, skips cleanly when localhost LLM endpoints are unreachable rather than failing).
 
-**E2E Tests:**
-- `tests/integration/test_skeleton_e2e.py` is the closest to a full end-to-end walkthrough (attach → scan → capture → status across the walking-skeleton milestone) — still runs in-process via `CliRunner`, no external process/framework (no Playwright/Selenium-equivalent — this is a CLI tool, not a web app).
+**E2E Tests:** `tests/integration/test_skeleton_e2e.py` runs the walking-skeleton register→attach→scan→status flow end-to-end through the CLI in-process; there is no separate browser/subprocess E2E framework — "E2E" here means full CLI-verb chain via `CliRunner`, still in-process.
 
-**Chaos Tests (`tests/chaos/`, marked `pytest.mark.slow`):**
-- A distinct third category beyond unit/integration: real **subprocess** kill-9 crash injection to prove on-disk atomicity invariants under an actual process kill, not a simulated exception.
-- Pattern: the test file embeds a standalone Python "runner" script as a string (`_RUNNER` in `test_kill9_cas_write.py`), launches it via `subprocess`, artificially slows the write path (per-chunk `time.sleep`) to widen the crash window deterministically, waits for a `.tmp-*` sibling to appear on disk, sends `kill -9` to the subprocess, then asserts the invariant (no partial-final object, at most one recoverable temp, DB row still `pending`) — followed by a clean relaunch to prove resumability.
-- Run selectively: excluded by default from fast local loops via `-m "not slow"`; run explicitly (`pytest tests/chaos` or full suite without the marker filter) before anything touching CAS/ingest/capture crash-safety.
+**Chaos/Fault-injection (`tests/chaos/`):** Simulate a killed process mid-write (`os.kill9`-style termination or equivalent) and assert the catalog/CAS resumes correctly on the next run — `test_kill9_cas_write.py`, `test_kill9_resume.py`, `test_kill9_snapshot.py`, `test_ingest_resume.py`. Also `tests/integration/test_health_faultinject.py` for SMART/read-error fault injection via the duck-typed `Platform` fake.
+
+**Benchmark Tests:** `tests/integration/test_scale_bench.py` and `tests/integration/test_throughput_bm.py` assert hard wall-clock NFR budgets against bulk-loaded synthetic catalogs (millions of rows) — marked with the `benchmark` pytest marker in some cases but currently run inside the default (non-`slow`) suite; see the flakiness note above.
 
 ## Common Patterns
 
-**Async Testing:**
-Not applicable — no `asyncio`/`async def` in the codebase; concurrency uses `ThreadPoolExecutor` (per `CLAUDE.md` stack decision), tested synchronously by asserting on final state after the executor completes.
+**Async Testing:** Not applicable — the codebase has no `asyncio`; concurrency is `ThreadPoolExecutor`/threading only (per `CLAUDE.md` stack). Threaded writer behavior (`CatalogWriter`) is tested by calling its public `start()`/`submit()`/`close()` synchronously and asserting on committed rows afterward, not by awaiting anything.
 
 **Error Testing:**
 ```python
-def test_stage_object_integrity_error_leaves_no_final_no_temp(cas_dest):
-    ...
-    def corrupting(path, size):  # noqa: ARG001 — fault-injection seam
-        return b"\x00" * 32
-
-    with pytest.raises(store.IntegrityError) as exc:
-        store.stage_object(os.fspath(src), staging_root, digest, hash_fn=corrupting)
-
-    assert exc.value.expected_hex == digest.hex()
-    final = store.cas_object_path(staging_root, digest)
-    assert not os.path.exists(final)
-    assert _tmps_in_shard(staging_root, digest) == []
+def test_skip_rejects_unvocabularied_reason() -> None:
+    with pytest.raises(ValueError):
+        rules.skip("bogus")
 ```
-(from `tests/unit/test_cas_store.py`) — always inject the fault via a dependency-injected callable parameter (`hash_fn=corrupting`), capture the raised exception with `as exc` to assert on its typed fields, and assert BOTH the exception content AND the resulting on-disk/DB state (no partial artifacts left behind).
+(`tests/unit/test_selection.py:43-45`)
 
-**Parametrized Testing:**
-```python
-@pytest.mark.parametrize("cls", [LinuxPlatform, WindowsPlatform])
-def test_...(cls):
-    ...
-```
-(from `tests/unit/test_platform.py`) — used sparingly, mainly for exercising the same contract across multiple `Platform` adapter implementations.
+`click.ClickException` paths are asserted through `CliRunner` result objects (`result.exit_code`, `result.output`) rather than catching the exception directly, matching how a real user would observe the failure — see the `cli_runner` fixture (`tests/conftest.py:26-29`) and its use across `tests/unit/test_cli_verbs.py` and `tests/integration/test_*` command tests.
 
 ---
 
-*Testing analysis: 2026-07-09*
+*Testing analysis: 2026-07-10*
