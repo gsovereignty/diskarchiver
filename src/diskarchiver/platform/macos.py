@@ -26,6 +26,7 @@ from .base import (
     SMART_PASSED,
     SMART_PREFAIL,
     SMART_UNAVAILABLE,
+    MountCandidate,
     Platform,
     ReadOnlyResult,
     SmartResult,
@@ -112,6 +113,28 @@ _SMART_PROBE_DEVICE_TYPES = (
 )
 
 
+def _list_volume_mounts(volumes_dir: str) -> list[str]:
+    """Return the child mount paths under ``volumes_dir``, skipping the boot volume.
+
+    Pure, READ-ONLY helper (``os.scandir`` + ``os.path.realpath`` only — no write,
+    mount, or remount, NFR-1/G5) so it is unit-testable against a tmp directory of
+    fake volume dirs. The macOS boot/root volume surfaces under ``/Volumes`` as a
+    symlink whose ``realpath`` resolves to ``/``; it is excluded so the register
+    picker only offers real removable candidate volumes. Entries whose realpath
+    cannot be resolved are skipped. Results are sorted for a stable pick order.
+    """
+    mounts: list[str] = []
+    with os.scandir(volumes_dir) as it:
+        for entry in it:
+            try:
+                if os.path.realpath(entry.path) == "/":
+                    continue  # skip the boot/root volume symlink
+            except OSError:
+                continue
+            mounts.append(entry.path)
+    return sorted(mounts)
+
+
 def _media_kind_from_plist(info: dict) -> str:
     if info.get("OpticalDeviceType") is not None or info.get("OpticalMediaType") is not None:
         return "optical"
@@ -196,6 +219,26 @@ class MacOSPlatform(Platform):
             check=True,
         )
         return parse_diskutil_plist(out.stdout)
+
+    def list_volumes(self) -> list[MountCandidate]:
+        """OVERRIDE: enumerate mounted candidate volumes under ``/Volumes`` (READ-ONLY).
+
+        Scans ``/Volumes`` via :func:`_list_volume_mounts` (skipping the boot
+        volume), then probes each remaining mount with the existing READ-ONLY
+        :meth:`volume_identity` (``diskutil info -plist``). A volume whose probe
+        raises is SKIPPED (``continue``) rather than aborting the whole
+        enumeration — the same degrade-never-raise discipline as
+        ``resolve_device_node`` / ``list_time_machine_snapshots``. Uses ONLY
+        read-only operations; no write/mount/unmount/remount call is made (NFR-1/G5).
+        """
+        candidates: list[MountCandidate] = []
+        for mount in _list_volume_mounts("/Volumes"):
+            try:
+                identity = self.volume_identity(mount)
+            except (OSError, subprocess.SubprocessError, ValueError):
+                continue  # degrade past a probe-failing volume; never abort the pick
+            candidates.append(MountCandidate(mount=mount, identity=identity))
+        return candidates
 
     def resolve_device_node(self, mount: str) -> str | None:
         """Resolve a ``/Volumes/...`` mount to its backing whole-disk ``/dev`` node (FR-D5).

@@ -8,15 +8,17 @@ asserted present-but-skeletal.
 
 from __future__ import annotations
 
+import os
 import plistlib
 import sys
 
 import pytest
 
 from diskarchiver.platform import base
-from diskarchiver.platform.base import Platform, VolumeIdentity, get_platform
+from diskarchiver.platform import macos as macos_mod
+from diskarchiver.platform.base import MountCandidate, Platform, VolumeIdentity, get_platform
 from diskarchiver.platform.linux import LinuxPlatform
-from diskarchiver.platform.macos import MacOSPlatform, parse_diskutil_plist
+from diskarchiver.platform.macos import MacOSPlatform, _list_volume_mounts, parse_diskutil_plist
 from diskarchiver.platform.windows import WindowsPlatform
 
 # A representative subset of `diskutil info -plist /Volumes/NAME` output.
@@ -88,6 +90,47 @@ def test_get_platform_returns_macos_adapter():
     assert isinstance(get_platform(), MacOSPlatform)
 
 
+def test_list_volume_mounts_skips_boot_volume(tmp_path):
+    # Two real volume dirs plus a boot-volume symlink pointing at '/' — the boot
+    # volume must be excluded, the two real mounts returned (READ-ONLY scan).
+    (tmp_path / "USB-A").mkdir()
+    (tmp_path / "USB-B").mkdir()
+    (tmp_path / "Macintosh HD").symlink_to("/")
+
+    mounts = _list_volume_mounts(str(tmp_path))
+    names = {os.path.basename(m) for m in mounts}
+    assert names == {"USB-A", "USB-B"}
+
+
+def test_list_volumes_skips_probe_failures(monkeypatch):
+    # Enumeration degrades past a volume whose identity probe raises, returning a
+    # MountCandidate only for the volume that probed cleanly (never aborts).
+    monkeypatch.setattr(
+        macos_mod, "_list_volume_mounts", lambda d: ["/Volumes/GOOD", "/Volumes/BAD"]
+    )
+
+    def _identity(self, mount):
+        if mount == "/Volumes/BAD":
+            raise OSError("probe failed")
+        return VolumeIdentity(
+            uuid=None,
+            hw_serial=None,
+            fs_type="apfs",
+            capacity_bytes=1,
+            free_bytes=1,
+            label="GOOD",
+            media_kind="flash",
+        )
+
+    monkeypatch.setattr(MacOSPlatform, "volume_identity", _identity)
+
+    candidates = MacOSPlatform().list_volumes()
+    assert len(candidates) == 1
+    assert isinstance(candidates[0], MountCandidate)
+    assert candidates[0].mount == "/Volumes/GOOD"
+    assert candidates[0].identity.label == "GOOD"
+
+
 @pytest.mark.parametrize("cls", [LinuxPlatform, WindowsPlatform])
 def test_skeletal_adapters_raise_not_implemented(cls):
     adapter = cls()
@@ -95,6 +138,8 @@ def test_skeletal_adapters_raise_not_implemented(cls):
         adapter.volume_identity("/mnt/x")
     with pytest.raises(NotImplementedError):
         adapter.query_smart("/dev/sdx")
+    with pytest.raises(NotImplementedError):
+        adapter.list_volumes()
 
 
 def test_base_module_exposes_get_platform():

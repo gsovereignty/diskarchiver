@@ -49,6 +49,21 @@ class VolumeIdentity:
 
 
 @dataclass(frozen=True)
+class MountCandidate:
+    """One currently-mounted candidate source volume for the ``register`` picker.
+
+    Pairs a mount path with its captured FR-D1 :class:`VolumeIdentity` so the
+    interactive ``register`` picker can render distinguishing columns (label,
+    fs_type, capacity, free space, media_kind) and then register the chosen mount
+    without a second identity definition. Produced only by the READ-ONLY
+    :meth:`Platform.list_volumes` enumeration (NFR-1/G5).
+    """
+
+    mount: str
+    identity: VolumeIdentity
+
+
+@dataclass(frozen=True)
 class ReadOnlyResult:
     """Outcome of a best-effort read-only remount attempt (R-OQ3)."""
 
@@ -147,6 +162,18 @@ class Platform(ABC):
     @abstractmethod
     def volume_identity(self, mount: str) -> VolumeIdentity:
         """Return full FR-D1 identity (incl free_bytes) for the volume at ``mount``."""
+
+    @abstractmethod
+    def list_volumes(self) -> list[MountCandidate]:
+        """READ-ONLY enumeration of currently-mounted candidate source volumes (NFR-1/G5).
+
+        Returns one :class:`MountCandidate` per identifiable mounted volume so the
+        ``register`` verb can offer an interactive picker instead of requiring a
+        typed mount path. This MUST NEVER write to, remount, unmount, or otherwise
+        modify any volume — both the enumeration and the per-volume identity probe
+        are read-only (NFR-1/G5). A volume whose identity probe fails is skipped
+        (degrade, never abort), so a single unreadable volume never breaks the pick.
+        """
 
     @abstractmethod
     def mount_source_readonly(self, vol: str) -> ReadOnlyResult:

@@ -15,6 +15,9 @@ class LinuxPlatform(Platform):
     def volume_identity(self, mount: str) -> VolumeIdentity:
         raise NotImplementedError(_MSG)
 
+    def list_volumes(self) -> list:
+        raise NotImplementedError(_MSG)
+
     def mount_source_readonly(self, vol: str) -> ReadOnlyResult:
         raise NotImplementedError(_MSG)
 

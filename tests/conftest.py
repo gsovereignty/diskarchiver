@@ -95,8 +95,42 @@ def fake_platform():
     def _birthtime(path: str):
         return "2020-01-01T00:00:00Z"
 
+    def _list_volumes():
+        # Two distinct duck-typed candidates (different mount + label), each with a
+        # nested identity of the same shape ``_identity`` produces. Enumeration is
+        # READ-ONLY in the real adapter (NFR-1); the fake just returns a fixed set.
+        return [
+            types.SimpleNamespace(
+                mount="/Volumes/TEST-USB",
+                identity=types.SimpleNamespace(
+                    uuid="FAKE-UUID-0000-0000",
+                    hw_serial="FAKESERIAL123",
+                    fs_type="apfs",
+                    capacity_bytes=64 * 1024 * 1024 * 1024,
+                    free_bytes=32 * 1024 * 1024 * 1024,
+                    label="TEST-USB",
+                    media_kind="flash",
+                ),
+            ),
+            types.SimpleNamespace(
+                mount="/Volumes/PHOTOS-WD",
+                identity=types.SimpleNamespace(
+                    uuid="FAKE-UUID-1111-1111",
+                    hw_serial="FAKESERIAL999",
+                    fs_type="exfat",
+                    capacity_bytes=128 * 1024 * 1024 * 1024,
+                    free_bytes=64 * 1024 * 1024 * 1024,
+                    label="PHOTOS-WD",
+                    media_kind="rotational",
+                ),
+            ),
+        ]
+
     return types.SimpleNamespace(
         volume_identity=_identity,
+        # READ-ONLY enumeration of mounted candidate volumes (FR-D2 picker); the
+        # register verb calls this when no explicit path is supplied.
+        list_volumes=_list_volumes,
         query_smart=_smart,
         # Device-node resolution defaults to identity (mount passed through), the
         # same graceful-degrade default the base Platform uses (FR-D5); attach now
