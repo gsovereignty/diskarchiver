@@ -6,6 +6,11 @@ started: 2026-07-06T14:13:31Z
 updated: 2026-07-06T14:13:31Z
 ---
 
+> **Superseded 2026-07-10 by the verification reset (quick 260710-k1r).** All completion /
+> verification claims in this document are VOID; the items below are historical reference only.
+> Re-verification happens from scratch under the L1–L13 pipeline-layer gates. See
+> `.planning/ROADMAP.md`.
+
 ## Current Test
 
 [awaiting human testing]

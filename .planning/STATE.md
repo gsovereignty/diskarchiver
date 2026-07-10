@@ -3,15 +3,15 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Roadmap relayered to L1–L12 (quick 260710-rpl applied); next = L2 Unit lock-in; L6/L7 provisional awaiting live M2 gate + L5 re-run
-last_updated: "2026-07-08T01:41:43.703Z"
+stopped_at: "Verification reset 2026-07-10 (quick 260710-k1r): all prior completion/verification claims VOID; Catalogue promoted to its own layer L2 → clean 13-layer renumber. Next = L1 Scan re-verification, then L2 Catalogue."
+last_updated: "2026-07-10"
 last_activity: "2026-07-08 -- Completed 03-09-PLAN.md (FR-Q5 export verb — read-only catalog subset export to JSON/CSV, zero-dep: connect_readonly + _hexit hex hashes + bound stage/tier/status filters (T-3-05), the D3-09 pilot-inspection surface. Parquet wired behind a lazy optional pyarrow import — clean ClickException when absent, skipif round-trip test skips cleanly. Blocking-human pyarrow checkpoint resolved "write core, defer install": NOTHING installed/verified, pyproject/uv.lock untouched, core stays zero-dependency (see deferred-items.md). Rule-3 fix: NFR-1 static source-write audit gained a per-line "# nfr1-dest-write:" marker to sanction the user-designated --out write. FR-Q5 complete; 490 non-slow tests green)"
 progress:
-  total_phases: 7
-  completed_phases: 2
-  total_plans: 36
-  completed_plans: 35
-  percent: 97
+  total_phases: 13
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
 ---
 
 # Project State
@@ -21,16 +21,15 @@ progress:
 See: .planning/PROJECT.md (updated 2026-07-06)
 
 **Core value:** Completeness with proof (G1) — no source drive retired without a machine-checkable proof that every file is hash-verified in the archive or covered by a reviewed exclusion.
-**Current focus:** Roadmap restructured to pipeline-stage layers L1–L12 (2026-07-10, quick 260710-rpl). L1 (Scan) complete; L6/L7 (Classify, was Phase 3) done **provisional** — re-run against L5's CAS keep-set required. Next up: L2 (Unit lock-in, net-new FR-U1).
+**Current focus:** Verification reset 2026-07-10 (quick 260710-k1r) — all prior completion/verification claims VOID and Catalogue promoted to its own layer L2, renumbering the pipeline to 13 layers (L1 Scan → L2 Catalogue → … → L13 Photos). Executed Phases 1–3 are UNVERIFIED inventory, not progress. Next up: re-verify L1 Scan from scratch, then plan L2 Catalogue.
 
 ## Current Position
 
-Layer: L2 (Unit lock-in) is next. *(Structure: L1 Scan ✓ → L2 Units → L3 Select → L4 Dedup → L5 Ingest/CAS → L6 Classify-rules 🟡 → L7 Classify-LLM 🟡 → L8 Plan → L9 Materialize → L10 Verify+Retire → L11 Watch → L12 Photos-stretch.)*
-Classification (was Phase 3): 9/9 plans executed + gap-closure applied (FR-C7 wiring, WR-01/02/05). Verification: human_needed, 5/5 must-haves code-complete — now recorded as L6/L7 **Done, provisional**: executed against the raw catalog before L2–L5 existed (no units, no selection corpus run, no dedup, no CAS excerpts; Tier-1 0% coverage vocab blocker moved to L3's gate).
-Status: human_needed — all required must-haves code-complete and verified (518 non-slow tests green); phase NOT marked complete. **M2 gate is now LABEL-FREE** (quick 260709-n2p): NO human labelling anywhere; the live gate = NFR-7 projection + FR-C2 coverage + taxonomy-fit + structural zero-unreviewed-skip + rule-agreement on the decidable SELECTION subset. Outstanding items still require a real localhost-only LLM runtime: the live label-free M2 gate run (NFR-7), two-adapter parity (NFR-11), optional FR-C6 vision (+ open WR-04 image-transport fix) and pyarrow/parquet. See 03-HUMAN-UAT.md / deferred-items.md. Re-run /gsd-execute-phase 3 (re-verifies) after the gate run.
-Last activity: 2026-07-10 -- Completed quick 260710-rpl: restructured the roadmap from walking-skeleton phases to pipeline-stage layers L1–L12 (applied to ROADMAP/PROJECT/REQUIREMENTS/STATE). New L2 Unit lock-in layer (FR-U1: structural units human-locked, never split; outermost lock wins; FR-F2 companions = micro-units). Photos → L12 stretch (FR-F1 demoted M→S; EXIF-date capture bound to L3). L6/L7 marked Done-provisional. Prior: 2026-07-10 -- quick 260709-n2p removed the human-labelling requirement project-wide and rebuilt the M2 gate label-free. Earlier: 2026-07-09 -- quick 260709-k2o renamed "disposition"→"selection".
+Layer: L1 Scan re-verification, then L2 Catalogue (new) — verification restarted from scratch 2026-07-10. *(Structure, all unverified: L1 Scan → L2 Catalogue → L3 Unit lock-in → L4 Select → L5 Dedup → L6 Ingest/CAS → L7 Classify-rules → L8 Classify-LLM → L9 Plan → L10 Materialize → L11 Verify+Retire → L12 Living Archive → L13 Photos (stretch).)*
+Reset note: prior Phase 1–3 code is UNVERIFIED inventory — nothing is complete. All prior verification/completion claims (including L1 scan and the old Classify layers) were VOIDED by the 2026-07-10 verification reset (quick 260710-k1r). The label-free M2 gate machinery (quick 260709-n2p: NFR-7 projection + FR-C2 coverage + taxonomy-fit + structural zero-unreviewed-skip + rule-agreement on the decidable SELECTION subset) still exists as code but must be re-run from scratch under the new L7/L8 gates against L6's CAS keep-set; the live label-free gate run (NFR-7), two-adapter parity (NFR-11), optional FR-C6 vision (+ open WR-04 image-transport fix) and pyarrow/parquet remain outstanding and require a real localhost-only LLM runtime. See 03-HUMAN-UAT.md / deferred-items.md.
+Last activity: 2026-07-10 -- Completed quick 260710-k1r: VERIFICATION RESET — all prior completion/verification claims voided; Catalogue promoted to its own layer L2, renumbering the pipeline to 13 layers (L1 Scan → L2 Catalogue → … → L13 Photos). Executed Phases 1–3 reframed as UNVERIFIED inventory; ADATA-derived test data will be deleted and verification restarts from scratch. Prior: 2026-07-10 -- quick 260710-rpl restructured the roadmap to pipeline-stage layers; 2026-07-10 -- quick 260709-n2p rebuilt the M2 gate label-free; 2026-07-09 -- quick 260709-k2o renamed "disposition"→"selection".
 
-Progress: [██████████] 97%
+Progress: [ ] 0% — verification reset 2026-07-10 (quick 260710-k1r); 0/13 layers verified
 
 ## Performance Metrics
 
@@ -74,6 +73,9 @@ Progress: [██████████] 97%
 Decisions are logged in PROJECT.md Key Decisions table (DD-1..DD-12).
 Recent decisions affecting current work:
 
+- 2026-07-10 (quick 260710-k1r) VERIFICATION RESET — all prior completion/verification claims voided, including L1 (only scan exercised; catalog contents never validated) and the old Classify 'Done, provisional'; executed Phases 1–3 are UNVERIFIED inventory, not progress.
+- ADATA-derived test data will be DELETED; verification restarts from scratch.
+- The catalog-contents gap (the SQLite catalog lacks what downstream stages need — kind-vocab mismatch + EXIF on only ~1,418/89,426 rows) seeded the new **L2 Catalogue** layer (enrichment + validation gate).
 - Roadmap: ~~Phases follow SPEC §15 milestone spine 1:1 (M0→M6); each phase is an end-to-end vertical MVP slice with its own gate~~ **SUPERSEDED 2026-07-10 (quick 260710-rpl):** pipeline-stage layers L1–L12, each gated on corpus-wide stage completion; M0→L1, M1→L3/L4/L5, M2→L6/L7, M3→L8/L9, M4→L12 (stretch), M5→L10, M6→L11; L2 Unit lock-in is net-new (FR-U1, outermost lock wins, FR-F2 companions = micro-units).
 - Phase 1 (M0): SQLite catalog (DD-1), BLAKE3-256 (DD-4), copy-never-move / sources read-only (DD-5, NFR-1) are foundational and constrain all later work.
 - Plan 01-01: catalog uses UNIQUE(drive_id, path) (R-OQ1), full §10 files columns created now with M0-vs-M1 labels (R-OQ2); one dedicated writer thread (Pattern 1); db.connect uses check_same_thread=False so that single writer owns the write connection.
@@ -141,6 +143,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-07-10 — Quick task 260710-rpl: roadmap restructured to pipeline-stage layers L1–L12 and applied to all planning artifacts (proposal + trade-off rationale preserved in the quick dir).
-Stopped at: Relayer applied. Next = plan L2 (Unit lock-in — FR-U1 detection heuristics, lock UX, tree_instances schema) via /gsd-plan-phase or /gsd-discuss-phase; still pending from before: Tier-2 coverage reporting (todo), live label-free M2 gate (now L7's gate), /gsd-map-codebase.
+Last session: 2026-07-10 — Quick task 260710-k1r: VERIFICATION RESET applied to all planning artifacts — every prior completion/verification claim voided; Catalogue promoted to its own layer L2 → clean 13-layer renumber (L1 Scan → L2 Catalogue → … → L13 Photos). ADATA-derived test data is slated for deletion; verification restarts from scratch.
+Stopped at: Reset applied. Next = re-verify L1 Scan from scratch (catalog contents were never validated), then plan the new L2 Catalogue layer (scan-kind ↔ rule-pack vocab reconciliation + full EXIF/metadata pass + catalog-completeness gate) via /gsd-plan-phase or /gsd-discuss-phase; still pending from before: Tier-2 coverage reporting (todo), live label-free M2 gate (now L8's gate), /gsd-map-codebase.
 Resume file: None

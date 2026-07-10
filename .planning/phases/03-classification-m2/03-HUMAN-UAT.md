@@ -6,6 +6,11 @@ started: 2026-07-08T00:00:00Z
 updated: 2026-07-08T00:00:00Z
 ---
 
+> **Superseded 2026-07-10 by the verification reset (quick 260710-k1r).** All completion /
+> verification claims in this document are VOID; the items below are historical reference only.
+> Re-verification happens from scratch under the L1–L13 pipeline-layer gates. See
+> `.planning/ROADMAP.md`.
+
 # Phase 03 — Human Verification (M2 gate)
 
 All code for Phase 3 is complete and verified (495 tests pass; verifier scored 5/5

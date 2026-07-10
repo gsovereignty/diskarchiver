@@ -24,20 +24,22 @@ the human disposes; nothing on a source drive is ever modified (G5, NG4).
 
 <!-- Shipped and confirmed valuable. -->
 
-- [x] Register/attach drives with mandatory human identification + SMART/read-error health monitoring (FR-D*) — **Validated in Phase 1: Walking Skeleton (M0)**. Real-hardware SMART-prefail confirmation on a physically failing drive (FR-D5) is fixture-proven and awaits hardware sign-off (tracked in `01-HUMAN-UAT.md`).
-- [x] Resumable, read-only scan: BLAKE3-256 hash + metadata/EXIF extraction into a SQLite catalog (FR-S*) — **Validated in Phase 1: Walking Skeleton (M0)**. Crash-safe kill-9 resume, durable per-file/per-directory read-error records (G1 completeness), and no-source-write guarantee all verified.
-- [x] Status/reporting/event-log UX (FR-R*) — **Validated in Phase 1: Walking Skeleton (M0)**. Fleet status view + JSONL/catalog `events` audit trail verified.
-
-Awaiting real-hardware confirmation (code complete, tracked in `01-HUMAN-UAT.md`): two-drive concurrent ≥250 MB/s sustained throughput (NFR-3). See `.planning/REQUIREMENTS.md` for the full v1 set.
+None — all prior validations were VOIDED by the 2026-07-10 verification reset (quick 260710-k1r); see Active.
 
 ### Active
 
 <!-- Current scope. The authoritative, itemized list with stable IDs is REQUIREMENTS.md.
      These are the top-level capability hypotheses. -->
 
+- [ ] Register/attach drives + SMART/read-error health monitoring (FR-D*) — code built
+  (Phase 1) but UNVERIFIED; verification void 2026-07-10. (L1)
+- [ ] Resumable read-only BLAKE3 scan + metadata/EXIF into SQLite catalog (FR-S*) — code
+  built (Phase 1), UNVERIFIED (only scan exercised; catalog contents never validated →
+  seeded new L2 Catalogue). (L1/L2)
+- [ ] Status/reporting/event-log UX (FR-R*) — code built (Phase 1), UNVERIFIED. (L1)
 - [ ] Structural-unit lock-in: trees that must retain complete internal structure (codebases,
   bundles, TM sets, companion micro-units) detected, human-locked, never split by
-  selection/dedup/materialization (FR-U1 — net-new, added 2026-07-10)
+  selection/dedup/materialization (FR-U1 — net-new, added 2026-07-10) (L3)
 - [ ] Cross-drive exact-content deduplication + provenance/novelty queries (FR-Q*) — unit-aware
 - [ ] Two-tier (rules + local LLM), two-stage (selection → placement) classification (FR-C*)
 - [ ] Content-addressed staging (CAS) + single-session selection-gated ingest (FR-I*)
@@ -46,7 +48,7 @@ Awaiting real-hardware confirmation (code complete, tracked in `01-HUMAN-UAT.md`
 - [ ] INGEST watcher for continuous ongoing ingest (FR-W*)
 - [ ] Destination-agnostic + cross-OS (macOS primary, Linux/Windows capable) via platform adapter (NFR-10/11/12/13)
 - [ ] *(Stretch, moved 2026-07-10)* Photo pipeline: date-organized memories reorganization,
-  optional Immich (FR-F1/F3/F4/F5) — FR-F2 companion pairing folded into FR-U1 micro-units
+  optional Immich (FR-F1/F3/F4/F5) (L13) — FR-F2 companion pairing folded into FR-U1 micro-units (L3)
   and stays on the critical path
 
 ### Out of Scope
@@ -125,8 +127,9 @@ Awaiting real-hardware confirmation (code complete, tracked in `01-HUMAN-UAT.md`
 | Multi-volume parallelism (DD-10) | N attached volumes = N concurrent pipelines; recovers weeks of elapsed time (G7) | — Pending |
 | Platform abstraction (DD-11) | All OS-specifics behind one interface; pure-portable core (NFR-12) | — Pending |
 | Local LLM only (DD-12) | No content/metadata/telemetry leaves the workstation (A3) | — Pending |
-| Pipeline-stage layered roadmap (2026-07-10, quick 260710-rpl) | Supersedes "Vertical MVP / walking skeleton" mode: 12 layers (scan → unit lock-in → select → dedup → ingest → classify-rules → classify-LLM → plan → materialize → verify/retire → watch → photos-stretch), each gated on corpus-wide stage completion; matches actual execution order (M2 ran before M1) and makes the classify re-run dependency explicit | Adopted |
+| Pipeline-stage layered roadmap (2026-07-10, quick 260710-rpl) | Supersedes "Vertical MVP / walking skeleton" mode: 12 layers (scan → unit lock-in → select → dedup → ingest → classify-rules → classify-LLM → plan → materialize → verify/retire → watch → photos-stretch), each gated on corpus-wide stage completion; ~~matches actual execution order (M2 ran before M1)~~ **[corrected 2026-07-10 k1r: FALSE — Phase 2 (M1) executed & verified 2026-07-07, BEFORE Phase 3 (M2); the layer order follows data dependencies, not execution order]** and makes the classify re-run dependency explicit | Adopted [superseded 2026-07-10 k1r: Catalogue inserted as L2 → 13 layers; see reset row] |
 | Structural units human-locked before select/dedup (FR-U1, 2026-07-10) | Trees like codebases must never be deduped/placed apart even when members duplicate content elsewhere; nesting rule: outermost lock wins; companion groups (FR-F2) are micro-units of the same machinery | Adopted |
+| Verification reset (2026-07-10, quick 260710-k1r) | All prior completion claims were unverified or void; restarting verification from scratch under corpus-wide layer gates de-risks G1 completeness-with-proof | Adopted — all layers/requirements reset to Pending; **Catalogue promoted to its own layer (L2)** → clean 13-layer renumber (L1 Scan → L2 Catalogue → … → L13 Photos) |
 
 ## Evolution
 
@@ -146,4 +149,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-07-10 — roadmap restructured to pipeline-stage layers (quick 260710-rpl): 12 layers, new FR-U1 unit lock-in, Photos moved to trailing stretch. Previous: 2026-07-06 after Phase 1 (Walking Skeleton, M0) completion.*
+*Last updated: 2026-07-10 — verification reset (quick 260710-k1r): all prior completion/verification claims voided and Catalogue promoted to its own layer L2 → clean 13-layer renumber (L1 Scan → L2 Catalogue → … → L13 Photos); all layers/requirements reset to Pending. Previous: 2026-07-10 — roadmap restructured to pipeline-stage layers (quick 260710-rpl); 2026-07-06 after Phase 1 (Walking Skeleton, M0).*

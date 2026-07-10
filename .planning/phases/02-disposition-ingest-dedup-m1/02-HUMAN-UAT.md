@@ -9,6 +9,11 @@ note: >-
   are end-of-phase confirmations, not blockers.
 ---
 
+> **Superseded 2026-07-10 by the verification reset (quick 260710-k1r).** All completion /
+> verification claims in this document are VOID; the items below are historical reference only.
+> Re-verification happens from scratch under the L1–L13 pipeline-layer gates. See
+> `.planning/ROADMAP.md`.
+
 # Phase 2 — Human UAT Checklist (real hardware / real corpus)
 
 These were planned as `<human-check>` items in plans 02-07, 02-08, 02-12, 02-13, 02-15.
